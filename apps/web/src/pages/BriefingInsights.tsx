@@ -4,10 +4,10 @@ import type {
   RepresentativeOpinion,
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
-import { ArrowUpRight, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { type BriefingSource, combinedKeywordHref } from '../combined-query';
-import { Badge, ReportSection, Text, TextLink } from '../design-system';
+import { Badge, ReportSection, Text, TextLink, Tooltip } from '../design-system';
 import { relatedHref } from '../navigation';
 
 type Insights = CombinedPayload['insights'];
@@ -211,28 +211,10 @@ function mixOf(value: WeekValue | null | undefined): Mix | null {
   return { positive, negative, other: 1 - positive - negative, classified: value.classified };
 }
 
-const points = (share: number) => Math.round(share * 100);
-
-/** One sentence naming which stance moved more, so two rising shares never read as a contradiction. */
-function mixSentence(from: Mix, to: Mix) {
-  const positive = points(to.positive) - points(from.positive);
-  const negative = points(to.negative) - points(from.negative);
-  if (positive > 0 && negative > 0)
-    return `중립·혼합이 줄면서 긍정과 부정이 함께 늘었고, ${negative > positive ? '부정' : '긍정'} 쪽이 더 많이 늘었습니다.`;
-  if (positive < 0 && negative < 0)
-    return `중립·혼합이 늘면서 긍정과 부정이 함께 줄었고, ${negative < positive ? '부정' : '긍정'} 쪽이 더 많이 줄었습니다.`;
-  if (negative > 0) return positive < 0 ? '부정이 늘고 긍정이 줄었습니다.' : '부정이 늘었습니다.';
-  if (positive > 0) return negative < 0 ? '긍정이 늘고 부정이 줄었습니다.' : '긍정이 늘었습니다.';
-  if (negative < 0) return '부정이 줄었습니다.';
-  if (positive < 0) return '긍정이 줄었습니다.';
-  return '긍정·부정 비율이 거의 그대로입니다.';
-}
-
 interface KeywordMix {
   name: string;
   from: Mix;
   to: Mix;
-  net: number;
 }
 
 const stances = [
@@ -241,12 +223,55 @@ const stances = [
 ] as const;
 
 /** All changed keywords on one 0-100% axis: per keyword, negative then positive, two weeks ago beside last week. */
+/** Hover text for one stance: both weeks with counts, and last week's negative reason when there is one. */
+function StanceTip({
+  keyword,
+  stance,
+  from,
+  to,
+  reason,
+}: {
+  keyword: string;
+  stance: (typeof stances)[number];
+  from: Mix;
+  to: Mix;
+  reason?: string;
+}) {
+  const share = (mix: Mix) => mix[stance.key];
+  const records = (mix: Mix) => Math.round(share(mix) * mix.classified);
+  return (
+    <span className="ds-briefing-tip">
+      <b>
+        {keyword} {stance.name} 비율
+      </b>
+      <span>
+        2주 전 {percent(share(from))} → 지난주 {percent(share(to))} (
+        {shareDelta(share(from), share(to))})
+      </span>
+      <span>
+        분류 {count(from.classified)}건 중 {count(records(from))}건 → {count(to.classified)}건 중{' '}
+        {count(records(to))}건
+      </span>
+      {Math.min(from.classified, to.classified) < shareSampleMinimum && (
+        <span>분류가 {shareSampleMinimum}건 미만인 주가 있어 표본이 적습니다.</span>
+      )}
+      {reason && (
+        <span className="ds-briefing-tip-reason">
+          <b>지난주 부정 의견</b> {reason}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function KeywordColumnsChart({
   keywords,
+  reasons,
   day,
   source,
 }: {
   keywords: KeywordMix[];
+  reasons: Insights['weekReasons'];
   day: string;
   source?: BriefingSource;
 }) {
@@ -264,30 +289,55 @@ function KeywordColumnsChart({
           {keywords.map(({ name, from, to }) => (
             <div key={name} className="ds-briefing-chart-group">
               <div className="ds-briefing-chart-plot">
-                {stances.map(({ key, name: stance }) => (
-                  <div key={key} className="ds-briefing-column-group" data-stance={key}>
-                    {[
-                      { week: 'previous', label: '2주 전', share: from[key] },
-                      { week: 'current', label: '지난주', share: to[key] },
-                    ].map(({ week, label, share }) => (
+                {stances.map((stanceItem) => {
+                  const { key, name: stance } = stanceItem;
+                  const reason =
+                    key === 'negative'
+                      ? reasons.find((row) => row.target === name)?.negative[0]?.summary
+                      : undefined;
+                  return (
+                    <Tooltip
+                      key={key}
+                      content={
+                        <StanceTip
+                          keyword={name}
+                          stance={stanceItem}
+                          from={from}
+                          to={to}
+                          reason={reason}
+                        />
+                      }
+                    >
                       <div
-                        key={week}
-                        className="ds-briefing-column"
-                        data-week={week}
-                        role="img"
-                        aria-label={`${name} ${stance} ${label} ${percent(share)}`}
+                        className="ds-briefing-column-group"
+                        data-stance={key}
+                        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the same hover explanation by focus.
+                        tabIndex={0}
                       >
-                        <span className="ds-briefing-column-track">
-                          <span className="ds-briefing-column-value">{percent(share)}</span>
-                          <span
-                            className="ds-briefing-column-fill"
-                            style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
-                          />
-                        </span>
+                        {[
+                          { week: 'previous', label: '2주 전', share: from[key] },
+                          { week: 'current', label: '지난주', share: to[key] },
+                        ].map(({ week, label, share }) => (
+                          <div
+                            key={week}
+                            className="ds-briefing-column"
+                            data-week={week}
+                            role="img"
+                            aria-label={`${name} ${stance} ${label} ${percent(share)}`}
+                          >
+                            <span className="ds-briefing-column-track">
+                              <span className="ds-briefing-column-value">{percent(share)}</span>
+                              <span
+                                className="ds-briefing-column-fill"
+                                style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
+                              />
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                ))}
+                    </Tooltip>
+                  );
+                })}
               </div>
               <div className="ds-briefing-chart-stances" aria-hidden="true">
                 {stances.map(({ key, name: stance }) => (
@@ -316,25 +366,6 @@ function KeywordColumnsChart({
   );
 }
 
-function StanceDelta({
-  stance,
-  from,
-  to,
-}: {
-  stance: 'positive' | 'negative';
-  from: number;
-  to: number;
-}) {
-  return (
-    <span className="ds-briefing-stance-delta">
-      <span className="ds-briefing-stance" data-tone={stance}>
-        {stance === 'positive' ? '긍정' : '부정'}
-      </span>{' '}
-      {percent(from)} → <b>{percent(to)}</b> <DeltaChip metric={stance} from={from} to={to} />
-    </span>
-  );
-}
-
 /** Index card: one row per keyword whose stance mix moved, then mention counts on their own axis. */
 export function WeeklyChangesCard({
   insights,
@@ -356,15 +387,10 @@ export function WeeklyChangesCard({
     const from = mixOf(values[previous]);
     const to = mixOf(values[current]);
     if (!from || !to) return [];
-    // Net sentiment (positive minus negative) decides whether the keyword got better or worse.
-    const net = to.positive - to.negative - (from.positive - from.negative);
-    return [{ name, from, to, net } satisfies KeywordMix];
+    return [{ name, from, to } satisfies KeywordMix];
   });
   const mentions = insights.notable.filter(({ kind }) => kind === 'mentions');
   const mentionTop = niceTop(Math.max(1, ...mentions.flatMap(({ from, to }) => [from, to])));
-  const reasonOf = (target: string) =>
-    insights.weekReasons.find((row) => row.target === target)?.negative[0];
-  const origin = source ? `/${source}` : '/';
   return (
     <ReportSection card title="지난주 달라진 점" description={comparisonLabel(insights)}>
       {keywords.length || mentions.length ? (
@@ -372,9 +398,14 @@ export function WeeklyChangesCard({
           {keywords.length > 0 && (
             <section className="ds-briefing-arrow-group" aria-label="긍정·부정 비율 변화">
               <div className="ds-briefing-column-legend">
-                <Text size="1" weight="bold" color="gray">
-                  긍정·부정 비율 변화
-                </Text>
+                <Tooltip
+                  content={`두 주 모두 분류된 의견이 있는 키워드를 보여줍니다. 막대는 분류된 의견 중 부정·긍정 비율이고, 분류가 ${shareSampleMinimum}건 미만인 주가 있으면 표본 적음으로 표시합니다. 막대에 마우스를 올리면 건수와 설명이 나옵니다.`}
+                >
+                  <button type="button" className="ds-briefing-info">
+                    긍정·부정 비율 변화
+                    <Info size={12} aria-hidden="true" />
+                  </button>
+                </Tooltip>
                 <span>
                   <span className="ds-briefing-legend-swatch" data-week="previous" />
                   2주 전 {shortDay(pair.previous.start)}
@@ -384,49 +415,12 @@ export function WeeklyChangesCard({
                   지난주 {shortDay(pair.current.start)}
                 </span>
               </div>
-              <KeywordColumnsChart keywords={keywords} day={day} source={source} />
-              <ul className="ds-briefing-mix-list">
-                {keywords.map(({ name, from, to, net }) => {
-                  const reason = to.negative > from.negative ? reasonOf(name) : undefined;
-                  return (
-                    <li
-                      key={name}
-                      className="ds-briefing-mix-row"
-                      data-signal={net < 0 ? 'bad' : net > 0 ? 'good' : 'neutral'}
-                    >
-                      <div className="ds-briefing-mix-summary">
-                        <TextLink asChild weight="bold" size="3">
-                          <Link to={combinedKeywordHref(name, day, source)}>{name}</Link>
-                        </TextLink>
-                        <span className="ds-briefing-mix-deltas">
-                          <StanceDelta stance="negative" from={from.negative} to={to.negative} />
-                          <StanceDelta stance="positive" from={from.positive} to={to.positive} />
-                        </span>
-                        <Text as="p" size="2" weight="medium">
-                          {mixSentence(from, to)}
-                        </Text>
-                        {reason && (
-                          <details className="ds-briefing-mix-reason">
-                            <summary className="ds-briefing-mix-reason-label">
-                              지난주 부정 의견 보기
-                            </summary>
-                            <span className="ds-briefing-reason-summary">{reason.summary}</span>
-                            <TextLink asChild size="1">
-                              <Link
-                                to={relatedHref(reason.href, origin)}
-                                aria-label={`${name} 부정 의견 원문 보기`}
-                              >
-                                원문
-                                <ArrowUpRight size={11} aria-hidden="true" />
-                              </Link>
-                            </TextLink>
-                          </details>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <KeywordColumnsChart
+                keywords={keywords}
+                reasons={insights.weekReasons}
+                day={day}
+                source={source}
+              />
             </section>
           )}
           <ArrowGroup
@@ -445,12 +439,6 @@ export function WeeklyChangesCard({
           지난주와 비교해 크게 달라진 키워드가 없습니다.
         </Text>
       )}
-      <Text as="p" size="1" color="gray" mt="3">
-        두 주 모두 분류된 의견이 있는 키워드를 모두 보여줍니다. 막대는 분류된 의견 중 부정·긍정
-        비율이고, 어느 한 주라도 분류가 {shareSampleMinimum}건 미만이면 표본 적음으로 표시합니다.
-        빨간 테두리는 긍정에서 부정을 뺀 값이 나빠진 키워드입니다. 언급 수는 10건 이상에서 30% 넘게
-        움직인 경우만 보여줍니다.
-      </Text>
     </ReportSection>
   );
 }

@@ -22,6 +22,7 @@ export {
   Text,
   TextArea,
   TextField,
+  Tooltip,
   VisuallyHidden,
 } from '@radix-ui/themes';
 
