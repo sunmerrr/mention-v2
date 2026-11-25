@@ -535,7 +535,8 @@ function negativeSurge(from: WeekTotals, to: WeekTotals) {
     added >= surgeMinimum && (!from.negative || added / from.negative >= surgeRate);
   const comparable = Math.min(from.classified, to.classified) >= shareSampleMinimum;
   const shareMove = comparable ? to.negative / to.classified - from.negative / from.classified : 0;
-  if (!countSurge && shareMove < surgePoints) return null;
+  // A share can climb while the count falls on a thinner week; that is not a surge.
+  if (added <= 0 || (!countSurge && shareMove < surgePoints)) return null;
   return { added, shareMove: comparable ? shareMove : null };
 }
 
@@ -571,9 +572,8 @@ function SummaryTile({
       >
         {from !== to && (to > from ? '▲' : '▼')} {countDelta(from, to)}
       </span>
-      <span className="ds-briefing-kpi-note">
-        2주 전 {count(from)}건{share ? ` · ${share}` : ''}
-      </span>
+      <span className="ds-briefing-kpi-note">2주 전 {count(from)}건</span>
+      {share && <span className="ds-briefing-kpi-note">{share}</span>}
     </div>
   );
 }
@@ -608,11 +608,12 @@ export function WeekSummaryCard({
     return surge ? [{ name, before, after, ...surge }] : [];
   });
   const share = (totals: WeekTotals, stance: Stance) =>
-    totals.classified ? `분류 중 ${percent(totals[stance] / totals.classified)}` : '';
+    totals.classified ? percent(totals[stance] / totals.classified) : '';
   const shareLine = (stance: Stance) => {
     const now = share(to, stance);
     const before = share(from, stance);
-    return now && before ? `${before.replace('분류 중 ', '')} → ${now}` : now;
+    if (!now) return '';
+    return before ? `비율 ${before} → ${now}` : `비율 ${now}`;
   };
   return (
     <ReportSection card title="지난주 요약" description={comparisonLabel(insights)}>
@@ -641,8 +642,8 @@ export function WeekSummaryCard({
                     <b>{surge.name}</b> 부정 {count(surge.after.negative)}건
                     <span>
                       {' '}
-                      (2주 전 {count(surge.before.negative)}건,{' '}
-                      {countDelta(surge.before.negative, surge.after.negative)})
+                      · 2주 전 {count(surge.before.negative)}건보다{' '}
+                      {countDelta(surge.before.negative, surge.after.negative)}
                       {surge.shareMove !== null &&
                         ` · 비율 ${percent(surge.before.negative / surge.before.classified)} → ${percent(surge.after.negative / surge.after.classified)}`}
                     </span>
