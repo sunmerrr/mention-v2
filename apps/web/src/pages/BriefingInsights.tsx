@@ -264,6 +264,9 @@ function StanceTip({
   );
 }
 
+/** Moves smaller than this read as flat, so they get no ▲/▼. */
+const trendMinimum = 0.03;
+
 function KeywordColumnsChart({
   keywords,
   reasons,
@@ -326,6 +329,16 @@ function KeywordColumnsChart({
                             aria-label={`${name} ${stance} ${label} ${percent(share)}`}
                           >
                             <span className="ds-briefing-column-track">
+                              {week === 'current' &&
+                                Math.abs(to[key] - from[key]) >= trendMinimum && (
+                                  <span
+                                    className="ds-briefing-column-trend"
+                                    data-signal={signalOf(key, from[key], to[key])}
+                                    aria-hidden="true"
+                                  >
+                                    {to[key] > from[key] ? '▲' : '▼'}
+                                  </span>
+                                )}
                               <span className="ds-briefing-column-value">{percent(share)}</span>
                               <span
                                 className="ds-briefing-column-fill"
@@ -392,7 +405,11 @@ export function WeeklyChangesCard({
   const mentions = insights.notable.filter(({ kind }) => kind === 'mentions');
   const mentionTop = niceTop(Math.max(1, ...mentions.flatMap(({ from, to }) => [from, to])));
   return (
-    <ReportSection card title="지난주 달라진 점" description={comparisonLabel(insights)}>
+    <ReportSection
+      card
+      title="지난주 여론 변화 (2주 전 대비)"
+      description={comparisonLabel(insights)}
+    >
       {keywords.length || mentions.length ? (
         <div className="ds-briefing-arrows">
           {keywords.length > 0 && (
