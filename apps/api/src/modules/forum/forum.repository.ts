@@ -30,7 +30,7 @@ import {
   emptyOpinionCounts,
   type SourceOpinion,
 } from '@app/shared/monitoring/domain/source-opinions';
-import { koreanDay } from '@app/shared/monitoring/domain/time';
+import { forumPostTime, koreanDay } from '@app/shared/monitoring/domain/time';
 import { type ReportingWeeks, WeeklyOpinions } from '@app/shared/monitoring/domain/weekly-opinions';
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
@@ -122,14 +122,7 @@ export class ForumRepository {
         ),
       );
     for (const row of rows) {
-      const stamp = row.post.publishedAt;
-      const at = stamp
-        ? Date.parse(
-            /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u.test(stamp)
-              ? `${stamp.replace(' ', 'T')}+09:00`
-              : stamp,
-          )
-        : NaN;
+      const at = forumPostTime(row.post.publishedAt);
       const day = Number.isFinite(at) ? koreanDay(at) : '';
       const evaluations = row.evaluations.filter(
         (item) => !scope.target || item.target === scope.target,
@@ -442,14 +435,26 @@ export class ForumRepository {
           conditions.push(sql`coalesce(${forumPosts.evaluations}, ${forumPosts.detail}->'evaluations', '[]'::jsonb)
             @> ${JSON.stringify([{ target: input.target }])}::jsonb`);
         }
+        // Posts are stamped in Korean time as YYYY.MM.DD or YYYY-MM-DD, so the first ten characters are the day.
+        const publishedDay = sql`replace(left(coalesce(${forumPosts.card}->>'publishedAt', ${forumPosts.detail}->'post'->>'publishedAt'), 10), '.', '-')`;
         if (input.day) {
           if (input.mention) {
-            conditions.push(
-              sql`left(coalesce(${forumPosts.card}->>'publishedAt', ${forumPosts.detail}->'post'->>'publishedAt'), 10) = ${input.day}`,
-            );
+            conditions.push(sql`${publishedDay} = ${input.day}`);
           } else {
             conditions.push(eq(forumPosts.checkedDay, input.day));
           }
+        }
+        if (input.from) conditions.push(sql`${publishedDay} >= ${input.from}`);
+        if (input.through) conditions.push(sql`${publishedDay} <= ${input.through}`);
+        if (input.label) {
+          // Same rule as the weekly counts: matched posts whose current, non-stale evaluation has this stance.
+          conditions.push(eq(forumPosts.matched, true));
+          conditions.push(sql`exists (
+            select 1 from jsonb_array_elements(coalesce(${forumPosts.evaluations}, ${forumPosts.detail}->'evaluations', '[]'::jsonb)) as evaluation(item)
+            where evaluation.item->>'label' = ${input.label}
+              and coalesce((evaluation.item->>'stale')::boolean, false) = false
+              ${input.target ? sql`and evaluation.item->>'target' = ${input.target}` : sql``}
+          )`);
         }
         if (input.q)
           conditions.push(sql`position(lower(${input.q}) in lower(${forumPosts.searchText}))>0`);
@@ -474,12 +479,23 @@ export class ForumRepository {
             post: sql<
               PokergosuDetail['post']
             >`coalesce(${forumPosts.card},${forumPosts.detail}->'post')`,
+            evaluations: sql<
+              ForumEvaluation[]
+            >`coalesce(${forumPosts.evaluations},${forumPosts.detail}->'evaluations','[]'::jsonb)`,
           })
           .from(forumPosts)
           .where(and(...conditions))
           .orderBy(desc(forumPosts.orderId))
           .limit(input.limit + 1);
-        const items = rows.slice(0, input.limit).map((row) => row.post),
+        const items = rows.slice(0, input.limit).map(({ post, evaluations }) => ({
+            ...post,
+            opinions: evaluations.map(({ target, label, summary, stale }) => ({
+              target,
+              label,
+              summary,
+              stale,
+            })),
+          })),
           last = items.at(-1);
         const [summary] = await tx
           .select({ body: forumReadModels.body })
@@ -561,13 +577,7 @@ export class ForumRepository {
     build('', '');
     for (const group of groups) build('', group.name);
     for (const detail of rows) {
-      const stamp = detail.post.publishedAt
-        ? Date.parse(
-            /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(detail.post.publishedAt)
-              ? `${detail.post.publishedAt.replace(' ', 'T')}+09:00`
-              : detail.post.publishedAt,
-          )
-        : NaN;
+      const stamp = forumPostTime(detail.post.publishedAt);
       if (!Number.isFinite(stamp)) undated++;
       const day = Number.isFinite(stamp) ? koreanDay(stamp) : null;
       for (const scopeDay of day ? ['', day] : [''])

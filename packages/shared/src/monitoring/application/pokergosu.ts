@@ -23,6 +23,7 @@ export interface PokergosuReader {
 }
 export function pokergosuScope(input: PokergosuListInput) {
   const base = [input.q, input.keyword, input.day, input.match];
+  if (input.label || input.from || input.through) base.push(input.label, input.from, input.through);
   return JSON.stringify(
     input.mention || input.target ? [...base, input.mention || '', input.target || ''] : base,
   );

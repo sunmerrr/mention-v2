@@ -18,6 +18,15 @@ export function koreanDay(timestamp: number): string {
   dayCache.set(timestamp, result);
   return result;
 }
+/**
+ * Forum posts carry Korean wall-clock stamps such as `2026.11.22 20:58:51` or
+ * `2026-11-22 20:58:51`; other strings fall back to Date.parse.
+ */
+export function forumPostTime(stamp: string | null | undefined): number {
+  if (!stamp) return Number.NaN;
+  const local = /^(\d{4})[-.](\d{2})[-.](\d{2}) (\d{2}:\d{2}(?::\d{2})?)$/u.exec(stamp);
+  return Date.parse(local ? `${local[1]}-${local[2]}-${local[3]}T${local[4]}+09:00` : stamp);
+}
 export function koreanLocalToEpoch(value: string): number {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new Error('Invalid local date/time');
   const parsed = dayjs.utc(`${value}:00+09:00`);

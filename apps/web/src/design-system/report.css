@@ -1011,7 +1011,6 @@
   -webkit-line-clamp: 4;
 }
 .ds-briefing-column-group {
-  cursor: default;
   border-radius: var(--mention-radius-control);
 }
 .ds-briefing-column-group:hover,
@@ -1102,6 +1101,14 @@
 }
 .ds-briefing-column-group {
   --column-tone: var(--mention-chart-negative);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -1392,4 +1399,20 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mention-space-3);
   }
+}
+
+.ds-briefing-tip-hint {
+  margin-block-start: var(--mention-space-1);
+  font-size: 11px;
+  opacity: 0.75;
+}
+.ds-briefing-evidence {
+  display: grid;
+  gap: var(--mention-space-2);
+  min-inline-size: 12rem;
+}
+.ds-briefing-evidence a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }

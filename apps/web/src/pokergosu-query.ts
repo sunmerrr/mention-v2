@@ -15,6 +15,9 @@ export function pokergosuFilters(search: string) {
     keyword: p.get('keyword') || '',
     day: p.get('day') || '',
     match: p.get('match') || 'all',
+    ...(p.get('label') ? { label: p.get('label') ?? '' } : {}),
+    ...(p.get('from') ? { from: p.get('from') ?? '' } : {}),
+    ...(p.get('through') ? { through: p.get('through') ?? '' } : {}),
   };
 }
 export const pokergosuQuery = (search: string) => {

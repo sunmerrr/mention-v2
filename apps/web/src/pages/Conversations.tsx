@@ -17,6 +17,7 @@ import {
   Select,
   Table,
   Text,
+  TextField,
 } from '../design-system';
 import { relatedHref, useMenuOrigin } from '../navigation';
 import { conversationsQuery, overviewQuery, scopeFrom } from '../queries';
@@ -45,9 +46,14 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
     [params, setParams] = useSearchParams(),
     label = params.get('label') || '',
     mention = params.get('mention') || '',
-    status = params.get('status') || (label === 'unreviewed' ? 'pending' : '');
+    status = params.get('status') || (label === 'unreviewed' ? 'pending' : ''),
+    from = params.get('from') || '',
+    through = params.get('through') || '';
   const query = useInfiniteQuery(
-      conversationsQuery(scope, label === 'unreviewed' ? '' : label, status, mention),
+      conversationsQuery(scope, label === 'unreviewed' ? '' : label, status, mention, {
+        from,
+        through,
+      }),
     ),
     metadata = useQuery({ ...overviewQuery(scope), enabled: !embedded });
   const items = query.data?.pages.flatMap((p) => p.items) || [],
@@ -60,6 +66,12 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
       if (['pending', 'unclassified', 'recheck', 'excluded'].includes(status))
         next.set('status', 'classified');
     }
+    setParams(next, { replace: true });
+  }
+  function setPeriod(key: 'from' | 'through', value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
     setParams(next, { replace: true });
   }
   const classificationFilters = (
@@ -114,6 +126,25 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
             ))}
         </Select.Content>
       </Select.Root>
+      <Flex align="center" gap="1">
+        <TextField.Root
+          type="date"
+          aria-label="기간 시작일"
+          value={from}
+          max={through || undefined}
+          onChange={(event) => setPeriod('from', event.target.value)}
+        />
+        <Text size="1" color="gray" aria-hidden="true">
+          ~
+        </Text>
+        <TextField.Root
+          type="date"
+          aria-label="기간 종료일"
+          value={through}
+          min={from || undefined}
+          onChange={(event) => setPeriod('through', event.target.value)}
+        />
+      </Flex>
     </>
   );
   return (

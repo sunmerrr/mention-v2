@@ -24,7 +24,7 @@ import { opinionLabels } from '@app/shared/monitoring/domain/source-opinions';
 import { type ReportingWeeks, WeeklyOpinions } from '@app/shared/monitoring/domain/weekly-opinions';
 import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { init } from '@paralleldrive/cuid2';
-import { and, between, count, desc, eq, exists, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, between, count, desc, eq, exists, gte, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { createDatabase } from '../../db/client.js';
 import { conversations, generations, labels, state, summaries } from '../../db/schema.js';
 import { config } from '../../shared/config/index.js';
@@ -386,6 +386,8 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
         const generation = await this.active(tx);
         const conditions = [eq(conversations.generationPk, generation.pk)];
         if (input.day) conditions.push(eq(conversations.day, input.day));
+        if (input.from) conditions.push(gte(conversations.day, input.from));
+        if (input.through) conditions.push(lte(conversations.day, input.through));
         if (input.mention) {
           const mention = forumKeywordIdentity(input.mention);
           conditions.push(sql`exists (

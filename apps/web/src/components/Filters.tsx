@@ -52,7 +52,11 @@ export function Filters({
       {children}
       {(search.get('day') ||
         search.get('target') ||
-        (children && (search.get('status') || search.get('label')))) && (
+        (children &&
+          (search.get('status') ||
+            search.get('label') ||
+            search.get('from') ||
+            search.get('through')))) && (
         <Button variant="ghost" color="gray" onClick={() => setSearch({}, { replace: true })}>
           <RotateCcw size={13} />
           초기화

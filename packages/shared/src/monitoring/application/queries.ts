@@ -14,6 +14,7 @@ export function cursorKey(input: ListInput): string {
         input.label,
         input.status || '',
         ...(input.mention ? [input.mention] : []),
+        ...(input.from || input.through ? [input.from, input.through] : []),
       ]),
     )
     .digest('hex')
@@ -72,6 +73,8 @@ export class MonitoringQueries {
     const data = await this.reader.read();
     const mention = input.mention ? forumKeywordIdentity(input.mention) : undefined;
     const items = scopedConversations(data, input).filter((conversation) => {
+      const day = koreanDay(conversation.at);
+      if ((input.from && day < input.from) || (input.through && day > input.through)) return false;
       if (
         mention &&
         !Object.keys(conversation.keywords).some((word) => forumKeywordIdentity(word) === mention)

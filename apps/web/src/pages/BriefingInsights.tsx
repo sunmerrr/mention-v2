@@ -5,9 +5,10 @@ import type {
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
 import { ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type BriefingSource, combinedKeywordHref } from '../combined-query';
-import { Badge, ReportSection, Text, TextLink, Tooltip } from '../design-system';
+import { Badge, Popover, ReportSection, Text, TextLink, Tooltip } from '../design-system';
 import { relatedHref } from '../navigation';
 
 type Insights = CombinedPayload['insights'];
@@ -215,6 +216,28 @@ interface KeywordMix {
   name: string;
   from: Mix;
   to: Mix;
+  /** Last week's stance counts per source, present on the combined report. */
+  sources?: WeekValue['sources'];
+}
+
+type Stance = 'negative' | 'positive';
+type Week = { start: string; through: string };
+
+/** The source's own list, filtered to one keyword, one stance and last week. */
+function evidenceHref(
+  kind: keyof typeof sourceLabels,
+  target: string,
+  stance: Stance,
+  week: Week,
+  origin: string,
+) {
+  const filters = new URLSearchParams({
+    target,
+    label: stance,
+    from: week.start,
+    through: week.through,
+  });
+  return relatedHref(`${kind === 'kakao' ? '/conversations' : '/posts'}?${filters}`, origin);
 }
 
 const stances = [
@@ -260,6 +283,9 @@ function StanceTip({
           <b>지난주 {stance.name} 의견</b> {reason}
         </span>
       )}
+      <span className="ds-briefing-tip-hint">
+        클릭하면 지난주 {stance.name} 의견 목록으로 이동합니다.
+      </span>
     </span>
   );
 }
@@ -290,17 +316,96 @@ function ColumnChange({
   );
 }
 
+/**
+ * One stance's two bars. Hover explains them; a click opens last week's records behind them:
+ * the source's own list on a source report, or a choice of both sources on the combined report.
+ */
+function StanceColumns({
+  keyword,
+  stance,
+  sources,
+  week,
+  origin,
+  source,
+  tip,
+  children,
+}: {
+  keyword: string;
+  stance: Stance;
+  sources: KeywordMix['sources'];
+  week: Week;
+  origin: string;
+  source?: BriefingSource;
+  tip: ReactNode;
+  children: ReactNode;
+}) {
+  const name = stances.find(({ key }) => key === stance)?.name ?? '';
+  const label = `${keyword} 지난주 ${name} 의견 보기`;
+  if (source)
+    return (
+      <Tooltip content={tip}>
+        <Link
+          className="ds-briefing-column-group"
+          data-stance={stance}
+          aria-label={label}
+          to={evidenceHref(source, keyword, stance, week, origin)}
+        >
+          {children}
+        </Link>
+      </Tooltip>
+    );
+  return (
+    <Popover.Root>
+      <Tooltip content={tip}>
+        <Popover.Trigger>
+          <button
+            type="button"
+            className="ds-briefing-column-group"
+            data-stance={stance}
+            aria-label={label}
+          >
+            {children}
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
+      <Popover.Content size="1" className="ds-briefing-evidence">
+        <b>
+          {keyword} 지난주 {name} 의견
+        </b>
+        {(['kakao', 'pokergosu'] as const).map((kind) => {
+          const records = sources?.[kind]?.[stance] ?? 0;
+          return records > 0 ? (
+            <TextLink key={kind} asChild size="2">
+              <Link to={evidenceHref(kind, keyword, stance, week, origin)}>
+                {sourceLabels[kind]} {count(records)}건 보기
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            </TextLink>
+          ) : (
+            <Text key={kind} size="2" color="gray">
+              {sourceLabels[kind]} 0건
+            </Text>
+          );
+        })}
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
+
 function KeywordColumnsChart({
   keywords,
   reasons,
+  week,
   day,
   source,
 }: {
   keywords: KeywordMix[];
   reasons: Insights['weekReasons'];
+  week: Week;
   day: string;
   source?: BriefingSource;
 }) {
+  const origin = source ? `/${source}` : '/';
   return (
     <div className="ds-briefing-chart">
       <div className="ds-briefing-chart-y" aria-hidden="true">
@@ -312,16 +417,22 @@ function KeywordColumnsChart({
       </div>
       <div className="ds-briefing-chart-scroll">
         <div className="ds-briefing-chart-groups">
-          {keywords.map(({ name, from, to }) => (
+          {keywords.map(({ name, from, to, sources }) => (
             <div key={name} className="ds-briefing-chart-group">
               <div className="ds-briefing-chart-plot">
                 {stances.map((stanceItem) => {
                   const { key, name: stance } = stanceItem;
                   const reason = reasons.find((row) => row.target === name)?.[key][0]?.summary;
                   return (
-                    <Tooltip
+                    <StanceColumns
                       key={key}
-                      content={
+                      keyword={name}
+                      stance={key}
+                      sources={sources}
+                      week={week}
+                      origin={origin}
+                      source={source}
+                      tip={
                         <StanceTip
                           keyword={name}
                           stance={stanceItem}
@@ -331,43 +442,36 @@ function KeywordColumnsChart({
                         />
                       }
                     >
-                      <div
-                        className="ds-briefing-column-group"
-                        data-stance={key}
-                        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the same hover explanation by focus.
-                        tabIndex={0}
-                      >
-                        {[
-                          { week: 'previous', label: '2주 전', share: from[key] },
-                          { week: 'current', label: '지난주', share: to[key] },
-                        ].map(({ week, label, share }) => (
-                          <div
-                            key={week}
-                            className="ds-briefing-column"
-                            data-week={week}
-                            role="img"
-                            aria-label={`${name} ${stance} ${label} ${percent(share)}`}
-                          >
-                            <span className="ds-briefing-column-track">
-                              {week === 'current' && (
-                                <ColumnChange stance={key} from={from[key]} to={to[key]} />
-                              )}
-                              {share < insideMinimum && (
+                      {[
+                        { week: 'previous', label: '2주 전', share: from[key] },
+                        { week: 'current', label: '지난주', share: to[key] },
+                      ].map(({ week: column, label, share }) => (
+                        <span
+                          key={column}
+                          className="ds-briefing-column"
+                          data-week={column}
+                          role="img"
+                          aria-label={`${name} ${stance} ${label} ${percent(share)}`}
+                        >
+                          <span className="ds-briefing-column-track">
+                            {column === 'current' && (
+                              <ColumnChange stance={key} from={from[key]} to={to[key]} />
+                            )}
+                            {share < insideMinimum && (
+                              <span className="ds-briefing-column-value">{percent(share)}</span>
+                            )}
+                            <span
+                              className="ds-briefing-column-fill"
+                              style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
+                            >
+                              {share >= insideMinimum && (
                                 <span className="ds-briefing-column-value">{percent(share)}</span>
                               )}
-                              <span
-                                className="ds-briefing-column-fill"
-                                style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
-                              >
-                                {share >= insideMinimum && (
-                                  <span className="ds-briefing-column-value">{percent(share)}</span>
-                                )}
-                              </span>
                             </span>
-                          </div>
-                        ))}
-                      </div>
-                    </Tooltip>
+                          </span>
+                        </span>
+                      ))}
+                    </StanceColumns>
                   );
                 })}
               </div>
@@ -419,7 +523,7 @@ export function WeeklyChangesCard({
     const from = mixOf(values[previous]);
     const to = mixOf(values[current]);
     if (!from || !to) return [];
-    return [{ name, from, to } satisfies KeywordMix];
+    return [{ name, from, to, sources: values[current]?.sources } satisfies KeywordMix];
   });
   const mentions = insights.notable.filter(({ kind }) => kind === 'mentions');
   const mentionTop = niceTop(Math.max(1, ...mentions.flatMap(({ from, to }) => [from, to])));
@@ -435,7 +539,7 @@ export function WeeklyChangesCard({
             <section className="ds-briefing-arrow-group" aria-label="긍정·부정 비율 변화">
               <div className="ds-briefing-column-legend">
                 <Tooltip
-                  content={`두 주 모두 분류된 의견이 있는 키워드를 보여줍니다. 막대는 분류된 의견 중 부정·긍정 비율이고, 분류가 ${shareSampleMinimum}건 미만인 주가 있으면 표본 적음으로 표시합니다. 막대에 마우스를 올리면 건수와 설명이 나옵니다.`}
+                  content={`두 주 모두 분류된 의견이 있는 키워드를 보여줍니다. 막대는 분류된 의견 중 부정·긍정 비율이고, 분류가 ${shareSampleMinimum}건 미만인 주가 있으면 표본 적음으로 표시합니다. 막대에 마우스를 올리면 건수와 설명이 나오고, 누르면 지난주 의견 목록으로 이동합니다.`}
                 >
                   <button type="button" className="ds-briefing-info">
                     긍정·부정 비율 변화
@@ -454,6 +558,7 @@ export function WeeklyChangesCard({
               <KeywordColumnsChart
                 keywords={keywords}
                 reasons={insights.weekReasons}
+                week={pair.current}
                 day={day}
                 source={source}
               />

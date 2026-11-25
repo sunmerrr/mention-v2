@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { classificationEvidenceSchema } from '../../validation/evidence';
+import type { Classification } from './api';
 import type { ForumEvaluation } from './forum-opinions';
 
 export const pokergosuId = z.string().regex(/^[1-9][0-9]{0,18}$/);
@@ -13,6 +14,17 @@ export const pokergosuListSchema = z.object({
     .refine((s) => s === '' || z.iso.date().safeParse(s).success)
     .default(''),
   match: z.enum(['all', 'matched']).default('all'),
+  /** A stance of the target's current evaluation; matches only matched, non-stale posts. */
+  label: z.enum(['', 'positive', 'negative', 'neutral', 'mixed', 'uncertain']).default(''),
+  /** Inclusive range of the Korean day each post was written. */
+  from: z
+    .string()
+    .refine((s) => s === '' || z.iso.date().safeParse(s).success)
+    .default(''),
+  through: z
+    .string()
+    .refine((s) => s === '' || z.iso.date().safeParse(s).success)
+    .default(''),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   cursor: z.string().max(1500).optional(),
 });
@@ -39,6 +51,8 @@ export interface PokergosuPost {
   commentCount: number;
   matchedComments: number;
   imageCount: number;
+  /** Current per-target classifications, listed so readers can see why a post was counted. */
+  opinions?: { target: string; label: Classification['label']; summary: string; stale: boolean }[];
 }
 export interface PokergosuSummary {
   available: boolean;

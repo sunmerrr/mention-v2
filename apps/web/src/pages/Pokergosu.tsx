@@ -1,4 +1,8 @@
-import type { PokergosuImage, PokergosuSummary } from '@app/shared/monitoring/contracts/pokergosu';
+import type {
+  PokergosuImage,
+  PokergosuPost,
+  PokergosuSummary,
+} from '@app/shared/monitoring/contracts/pokergosu';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -12,7 +16,7 @@ import {
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
-import { Empty, Failure, Pending, time } from '../components/ui';
+import { Empty, Failure, Pending, Sentiment, time } from '../components/ui';
 import {
   Badge,
   Box,
@@ -228,6 +232,17 @@ function Status({ summary: s }: { summary: PokergosuSummary }) {
     </>
   );
 }
+/** A post's classifications, narrowed to the filtered target when there is one. */
+function postOpinions(post: PokergosuPost, target?: string) {
+  return (post.opinions ?? []).filter((opinion) => !target || opinion.target === target);
+}
+const stanceNames = {
+  positive: '긍정',
+  negative: '부정',
+  neutral: '중립',
+  mixed: '혼합',
+  uncertain: '판단 보류',
+} as const;
 function PostFilters({
   search,
   terms,
@@ -239,12 +254,17 @@ function PostFilters({
 }) {
   const filters = pokergosuFilters(search);
   const [keyword, setKeyword] = useState(filters.keyword),
-    [match, setMatch] = useState(filters.match);
+    [match, setMatch] = useState(filters.match),
+    [target, setTarget] = useState(filters.target ?? ''),
+    [label, setLabel] = useState(filters.label ?? '');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget),
       next = new URLSearchParams();
-    for (const key of ['q', 'keyword', 'day', 'match']) {
+    if (filters.mention) next.set('mention', filters.mention);
+    if (target) next.set('target', target);
+    if (label) next.set('label', label);
+    for (const key of ['q', 'keyword', 'day', 'match', 'from', 'through']) {
       const value = String(form.get(key) || '');
       if (value && value !== 'all') next.set(key, value);
     }
@@ -294,6 +314,49 @@ function PostFilters({
         <Field id="pg-day" label="마지막 수집일 (한국 시간)">
           <TextField.Root id="pg-day" name="day" type="date" defaultValue={filters.day} />
         </Field>
+        {filters.target && (
+          <Field id="pg-target" label="분석 대상">
+            <Select.Root
+              value={target || 'all'}
+              onValueChange={(value) => setTarget(value === 'all' ? '' : value)}
+            >
+              <Select.Trigger id="pg-target">{target || '전체 대상'}</Select.Trigger>
+              <Select.Content>
+                <Select.Item value="all">전체 대상</Select.Item>
+                <Select.Item value={filters.target}>{filters.target}</Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </Field>
+        )}
+        <Field id="pg-label" label="여론 분류">
+          <Select.Root
+            value={label || 'all'}
+            onValueChange={(value) => setLabel(value === 'all' ? '' : value)}
+          >
+            <Select.Trigger id="pg-label">
+              {label ? stanceNames[label as keyof typeof stanceNames] : '모든 여론'}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="all">모든 여론</Select.Item>
+              {Object.entries(stanceNames).map(([key, name]) => (
+                <Select.Item key={key} value={key}>
+                  {name}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+        </Field>
+        <Field id="pg-from" label="작성일 시작 (한국 시간)">
+          <TextField.Root id="pg-from" name="from" type="date" defaultValue={filters.from ?? ''} />
+        </Field>
+        <Field id="pg-through" label="작성일 끝 (한국 시간)">
+          <TextField.Root
+            id="pg-through"
+            name="through"
+            type="date"
+            defaultValue={filters.through ?? ''}
+          />
+        </Field>
       </Grid>
       <Flex gap="2" mb="5">
         <Button type="submit">조회</Button>
@@ -308,6 +371,7 @@ function PostList() {
   const { search } = useLocation(),
     [params, setParams] = useSearchParams();
   const query = useInfiniteQuery(pokergosuQuery(search));
+  const filters = pokergosuFilters(search);
   const first = query.data?.pages[0],
     items = query.data?.pages.flatMap((p) => p.items) || [];
   return (
@@ -378,12 +442,35 @@ function PostList() {
                         <Text as="p" size="2" className="preview-copy" mt="2">
                           {post.excerpt || '텍스트 본문 없음'}
                         </Text>
+                        {postOpinions(post, filters.target).map((opinion) =>
+                          opinion.summary ? (
+                            <Text
+                              key={opinion.target}
+                              as="p"
+                              size="1"
+                              color="gray"
+                              className="preview-copy"
+                              mt="2"
+                            >
+                              {opinion.target} · 분류 요약: {opinion.summary}
+                            </Text>
+                          ) : null,
+                        )}
                       </Table.Cell>
                       <Table.Cell>
                         <Keywords values={post.keywords} />
-                        <Badge color="gray" mt="2">
-                          미분류
-                        </Badge>
+                        <Flex direction="column" align="start" gap="1" mt="2">
+                          {postOpinions(post, filters.target).length ? (
+                            postOpinions(post, filters.target).map((opinion) => (
+                              <Text key={opinion.target} size="1">
+                                {opinion.target}{' '}
+                                <Sentiment label={opinion.stale ? 'unreviewed' : opinion.label} />
+                              </Text>
+                            ))
+                          ) : (
+                            <Badge color="gray">미분류</Badge>
+                          )}
+                        </Flex>
                       </Table.Cell>
                       <Table.Cell>
                         <Text as="p" size="2">

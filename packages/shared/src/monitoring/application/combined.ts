@@ -189,7 +189,16 @@ export class CombinedQueries {
           (forum?.uncertain ?? 0) +
           (chat?.unreviewed ?? 0) +
           (forum?.unreviewed ?? 0);
-        return { positive, negative, classified, mentions };
+        const stance = (value: typeof chat) =>
+          value ? { positive: value.positive, negative: value.negative } : null;
+        // Per-source stance counts let the combined report send readers to each source's records.
+        return {
+          positive,
+          negative,
+          classified,
+          mentions,
+          sources: { kakao: stance(chat), pokergosu: stance(forum) },
+        };
       }),
     }));
     const changes = keywordWeekChanges(weeks, weeklyRows);

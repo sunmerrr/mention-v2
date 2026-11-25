@@ -61,11 +61,24 @@ export const overviewQuery = (scope: Scope) =>
     queryKey: ['overview', scope],
     queryFn: () => api<OverviewPayload>(`/api/overview?${params(scope)}`),
   });
-export const conversationsQuery = (scope: Scope, label = '', status = '', mention = '') => ({
-  queryKey: ['conversations', scope, label, status, ...(mention ? [mention] : [])],
+export const conversationsQuery = (
+  scope: Scope,
+  label = '',
+  status = '',
+  mention = '',
+  period: { from: string; through: string } = { from: '', through: '' },
+) => ({
+  queryKey: [
+    'conversations',
+    scope,
+    label,
+    status,
+    ...(mention ? [mention] : []),
+    ...(period.from || period.through ? [period] : []),
+  ],
   queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
     api<Page<Conversation>>(
-      `/api/conversations?${params(scope, { label, status, ...(mention ? { mention } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
+      `/api/conversations?${params(scope, { label, status, ...(mention ? { mention } : {}), ...(period.from ? { from: period.from } : {}), ...(period.through ? { through: period.through } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
     ),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (last: Page<Conversation>) => last.nextCursor || undefined,
