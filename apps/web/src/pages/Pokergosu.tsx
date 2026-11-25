@@ -526,6 +526,19 @@ function CommentThread({ comments, postId }: { comments: PokergosuComment[]; pos
     if (parent) children.set(parent.id, [...(children.get(parent.id) ?? []), comment]);
     else roots.push(comment);
   }
+  // Parent links that loop never reach a root; surface those comments at the top level instead.
+  const reached = new Set<string>();
+  const walk = (comment: PokergosuComment) => {
+    if (reached.has(comment.id)) return;
+    reached.add(comment.id);
+    for (const reply of children.get(comment.id) ?? []) walk(reply);
+  };
+  roots.forEach(walk);
+  for (const comment of comments) {
+    if (reached.has(comment.id)) continue;
+    roots.push(comment);
+    walk(comment);
+  }
   const render = (comment: PokergosuComment, depth: number): ReactNode => {
     const replies = children.get(comment.id) ?? [];
     const parent = comment.parentId ? byId.get(comment.parentId) : undefined;
