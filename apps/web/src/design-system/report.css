@@ -1139,10 +1139,10 @@
   color: var(--gray-10);
   white-space: nowrap;
 }
-.ds-briefing-column-change[data-signal="bad"] {
+.ds-briefing-column-change[data-stance="negative"] {
   color: var(--mention-chart-negative-text);
 }
-.ds-briefing-column-change[data-signal="good"] {
+.ds-briefing-column-change[data-stance="positive"] {
   color: var(--mention-chart-positive-text);
 }
 .ds-briefing-column-fill > .ds-briefing-column-value {
