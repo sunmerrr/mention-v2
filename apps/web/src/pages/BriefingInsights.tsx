@@ -354,12 +354,15 @@ function KeywordColumnsChart({
   week,
   day,
   source,
+  linkKeywords = true,
 }: {
   keywords: KeywordMix[];
   reasons: Insights['weekReasons'];
   week: Week;
   day: string;
   source?: BriefingSource;
+  /** Off on a keyword's own page, where its name would link to itself. */
+  linkKeywords?: boolean;
 }) {
   const origin = source ? `/${source}` : '/';
   return (
@@ -437,9 +440,15 @@ function KeywordColumnsChart({
                   </span>
                 ))}
               </div>
-              <TextLink asChild weight="bold" size="2" className="ds-briefing-chart-keyword">
-                <Link to={combinedKeywordHref(name, day, source)}>{name}</Link>
-              </TextLink>
+              {linkKeywords ? (
+                <TextLink asChild weight="bold" size="2" className="ds-briefing-chart-keyword">
+                  <Link to={combinedKeywordHref(name, day, source)}>{name}</Link>
+                </TextLink>
+              ) : (
+                <Text weight="bold" size="2" className="ds-briefing-chart-keyword">
+                  {name}
+                </Text>
+              )}
               <span
                 className="ds-briefing-chart-sample"
                 data-thin={
@@ -453,6 +462,30 @@ function KeywordColumnsChart({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The info tooltip and the two week swatches above a stance column chart. */
+function ColumnLegend({ pair }: { pair: NonNullable<Insights['comparison']> }) {
+  return (
+    <div className="ds-briefing-column-legend">
+      <Tooltip
+        content={`두 주 모두 분류된 의견이 있는 키워드를 보여줍니다. 막대는 분류된 의견 중 부정·긍정 비율이고, 분류가 ${shareSampleMinimum}건 미만인 주가 있으면 표본 적음으로 표시합니다. 막대에 마우스를 올리면 건수와 설명이 나오고, 누르면 지난주 의견 목록으로 이동합니다.`}
+      >
+        <button type="button" className="ds-briefing-info">
+          긍정·부정 비율 변화
+          <Info size={12} aria-hidden="true" />
+        </button>
+      </Tooltip>
+      <span>
+        <span className="ds-briefing-legend-swatch" data-week="previous" />
+        2주 전 {shortDay(pair.previous.start)}
+      </span>
+      <span>
+        <span className="ds-briefing-legend-swatch" data-week="current" />
+        지난주 {shortDay(pair.current.start)}
+      </span>
     </div>
   );
 }
@@ -492,24 +525,7 @@ export function WeeklyChangesCard({
         <div className="ds-briefing-arrows">
           {keywords.length > 0 && (
             <section className="ds-briefing-arrow-group" aria-label="긍정·부정 비율 변화">
-              <div className="ds-briefing-column-legend">
-                <Tooltip
-                  content={`두 주 모두 분류된 의견이 있는 키워드를 보여줍니다. 막대는 분류된 의견 중 부정·긍정 비율이고, 분류가 ${shareSampleMinimum}건 미만인 주가 있으면 표본 적음으로 표시합니다. 막대에 마우스를 올리면 건수와 설명이 나오고, 누르면 지난주 의견 목록으로 이동합니다.`}
-                >
-                  <button type="button" className="ds-briefing-info">
-                    긍정·부정 비율 변화
-                    <Info size={12} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-                <span>
-                  <span className="ds-briefing-legend-swatch" data-week="previous" />
-                  2주 전 {shortDay(pair.previous.start)}
-                </span>
-                <span>
-                  <span className="ds-briefing-legend-swatch" data-week="current" />
-                  지난주 {shortDay(pair.current.start)}
-                </span>
-              </div>
+              <ColumnLegend pair={pair} />
               <KeywordColumnsChart
                 keywords={keywords}
                 reasons={insights.weekReasons}
@@ -565,20 +581,54 @@ function ChangeTile({
   );
 }
 
-/** Detail card: the selected keyword's numbers for both weeks, without thresholds. */
-export function KeywordChangeCard({ insights, target }: { insights: Insights; target: string }) {
+/** Detail card: the selected keyword's stance bars for both weeks, then its mention count. */
+export function KeywordChangeCard({
+  insights,
+  weekly,
+  target,
+  day,
+  source,
+}: {
+  insights: Insights;
+  weekly: Weekly;
+  target: string;
+  day: string;
+  source?: BriefingSource;
+}) {
+  const pair = insights.comparison;
   const change = insights.changes.find((item) => item.target === target);
-  if (!insights.comparison || !change) return null;
+  if (!pair || !change) return null;
+  const current = weekly.weeks.findIndex(({ start }) => start === pair.current.start);
+  const previous = weekly.weeks.findIndex(({ start }) => start === pair.previous.start);
+  const values = weekly.rows.find(({ name }) => name === target)?.values ?? [];
+  const from = mixOf(values[previous]);
+  const to = mixOf(values[current]);
   return (
-    <ReportSection card title="지난주 대비" description={comparisonLabel(insights)}>
+    <ReportSection
+      card
+      title="지난주 여론 변화 (2주 전 대비)"
+      description={comparisonLabel(insights)}
+    >
+      {from && to ? (
+        <section className="ds-briefing-arrow-group" aria-label="긍정·부정 비율 변화">
+          <ColumnLegend pair={pair} />
+          <KeywordColumnsChart
+            keywords={[{ name: target, from, to }]}
+            reasons={insights.weekReasons}
+            week={pair.current}
+            day={day}
+            source={source}
+            linkKeywords={false}
+          />
+        </section>
+      ) : (
+        <Text as="p" size="2" color="gray">
+          두 주 중 분류된 의견이 없는 주가 있어 긍정·부정 비율을 비교하지 않습니다.
+        </Text>
+      )}
       <div className="ds-briefing-change-grid">
         <ChangeTile metric="mentions" value={change.mentions} />
-        <ChangeTile metric="positive" value={change.positiveShare} />
-        <ChangeTile metric="negative" value={change.negativeShare} />
       </div>
-      <Text as="p" size="1" color="gray" mt="3">
-        비율은 두 주 모두 분류 {shareSampleMinimum}건 이상일 때만 비교합니다.
-      </Text>
     </ReportSection>
   );
 }

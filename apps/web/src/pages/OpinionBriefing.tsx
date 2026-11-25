@@ -283,7 +283,13 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
         </div>
         <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
         <div className="ds-briefing-pair">
-          <KeywordChangeCard insights={data.insights} target={row.name} />
+          <KeywordChangeCard
+            insights={data.insights}
+            weekly={data.weekly}
+            target={row.name}
+            day={data.scope.day}
+            source={source}
+          />
           <KeywordEmergingCard insights={data.insights} />
         </div>
         <KeywordMentionsSection data={data} source={source} />
