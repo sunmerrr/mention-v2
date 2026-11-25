@@ -27,6 +27,17 @@ export function forumPostTime(stamp: string | null | undefined): number {
   const local = /^(\d{4})[-.](\d{2})[-.](\d{2}) (\d{2}:\d{2}(?::\d{2})?)$/u.exec(stamp);
   return Date.parse(local ? `${local[1]}-${local[2]}-${local[3]}T${local[4]}+09:00` : stamp);
 }
+/** Reports without a chosen day cover every record through yesterday 23:59 in Korea. */
+export function reportThrough(now = Date.now()): string {
+  return koreanDay(now - 86400000);
+}
+/** Read-model key for "every record through this day"; fits the 10-character day column. */
+export function throughKey(day: string): string {
+  return `to${day.replaceAll('-', '')}`;
+}
+export function isThroughKey(key: string): boolean {
+  return /^to\d{8}$/u.test(key);
+}
 export function koreanLocalToEpoch(value: string): number {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new Error('Invalid local date/time');
   const parsed = dayjs.utc(`${value}:00+09:00`);

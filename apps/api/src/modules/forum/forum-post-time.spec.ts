@@ -15,3 +15,19 @@ describe('forum post time', () => {
     expect(forumPostTime('')).toBeNaN();
   });
 });
+
+describe('report cutoff', () => {
+  it('covers through yesterday in Korean time and keys it within ten characters', async () => {
+    const { reportThrough, throughKey, isThroughKey } = await import(
+      '@app/shared/monitoring/domain/time'
+    );
+    // 2026-11-25 00:10 KST is still 11/24 in UTC, but yesterday in Korea is 11/24.
+    expect(reportThrough(Date.parse('2026-11-24T15:10:00Z'))).toBe('2026-11-24');
+    // 2026-11-24 23:50 KST: yesterday is 11/23.
+    expect(reportThrough(Date.parse('2026-11-24T14:50:00Z'))).toBe('2026-11-23');
+    expect(throughKey('2026-11-24')).toBe('to20261124');
+    expect(throughKey('2026-11-24')).toHaveLength(10);
+    expect(isThroughKey('to20261124')).toBe(true);
+    expect(isThroughKey('2026-11-24')).toBe(false);
+  });
+});

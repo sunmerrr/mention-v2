@@ -478,6 +478,12 @@ function BriefingTime({ at }: { at: number | null }) {
   );
 }
 
+/** Reports cover records through yesterday in Korea, so today cannot be picked. */
+function yesterday() {
+  return new Date(Date.now() - 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+}
+const shortDate = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
+
 export default function Combined() {
   const { pathname, search } = useLocation();
   const scope = combinedScope(pathname, search);
@@ -502,14 +508,16 @@ export default function Combined() {
       <PageHeader
         className="ds-briefing-page-heading"
         title={detail ? `${scope.target} 여론` : pageTitle}
-        actions={<Filters showTarget={false} />}
+        actions={<Filters showTarget={false} maxDay={yesterday()} />}
       >
         {data && !query.isPlaceholderData && (
           <div className="ds-briefing-status">
             <div className="ds-briefing-times">
               {!scope.day && (
                 <Text as="span" size="1" color="gray" className="ds-briefing-period">
-                  전체 기간
+                  {data.briefing.through
+                    ? `${shortDate(data.briefing.through)} 23:59까지`
+                    : '전체 기간'}
                 </Text>
               )}
               <Text as="span" size="1" color="gray">

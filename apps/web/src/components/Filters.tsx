@@ -7,10 +7,13 @@ export function Filters({
   metadata,
   children,
   showTarget = true,
+  maxDay,
 }: {
   metadata?: Metadata;
   children?: ReactNode;
   showTarget?: boolean;
+  /** Latest day the picker offers, as YYYY-MM-DD. */
+  maxDay?: string;
 }) {
   const [search, setSearch] = useSearchParams();
   function update(key: string, value: string) {
@@ -25,6 +28,7 @@ export function Filters({
         type="date"
         aria-label="조회 날짜"
         value={search.get('day') || ''}
+        max={maxDay}
         onChange={(e) => update('day', e.target.value)}
       >
         <TextField.Slot>

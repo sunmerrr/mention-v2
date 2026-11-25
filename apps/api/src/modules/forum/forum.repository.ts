@@ -30,7 +30,13 @@ import {
   emptyOpinionCounts,
   type SourceOpinion,
 } from '@app/shared/monitoring/domain/source-opinions';
-import { forumPostTime, koreanDay } from '@app/shared/monitoring/domain/time';
+import {
+  forumPostTime,
+  isThroughKey,
+  koreanDay,
+  reportThrough,
+  throughKey,
+} from '@app/shared/monitoring/domain/time';
 import { type ReportingWeeks, WeeklyOpinions } from '@app/shared/monitoring/domain/weekly-opinions';
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
@@ -131,6 +137,7 @@ export class ForumRepository {
         if (day) weekly.count(day, item.target, item.stale ? 'unreviewed' : item.label);
       }
       if (scope.day && scope.day !== day) continue;
+      if (!scope.day && scope.through && (!day || day > scope.through)) continue;
       if (scope.target && !evaluations.some((item) => item.stale || item.label !== 'excluded'))
         continue;
       countKeywordRecord(mentions, row.keywords);
@@ -517,11 +524,16 @@ export class ForumRepository {
     );
   }
   async opinions(scope: { day: string; target: string }): Promise<SourceOpinion> {
-    const key = JSON.stringify(['opinions', scope.day, scope.target]);
-    const [row] = await this.db
-      .select({ body: forumReadModels.body })
-      .from(forumReadModels)
-      .where(eq(forumReadModels.key, key));
+    const read = async (day: string) => {
+      const [found] = await this.db
+        .select({ body: forumReadModels.body })
+        .from(forumReadModels)
+        .where(eq(forumReadModels.key, JSON.stringify(['opinions', day, scope.target])));
+      return found;
+    };
+    let row = await read(scope.day);
+    // Until the worker builds the new day's cutoff, keep showing the all-time model.
+    if (!row && isThroughKey(scope.day)) row = await read('');
     if (!row) {
       const [ready] = await this.db
         .select({ body: forumReadModels.body })
@@ -574,13 +586,19 @@ export class ForumRepository {
       }
       return value;
     };
-    build('', '');
-    for (const group of groups) build('', group.name);
+    // Reports without a chosen day read every dated post through yesterday.
+    const through = reportThrough();
+    const reported = throughKey(through);
+    for (const scopeDay of ['', reported]) {
+      build(scopeDay, '');
+      for (const group of groups) build(scopeDay, group.name);
+    }
     for (const detail of rows) {
       const stamp = forumPostTime(detail.post.publishedAt);
       if (!Number.isFinite(stamp)) undated++;
       const day = Number.isFinite(stamp) ? koreanDay(stamp) : null;
-      for (const scopeDay of day ? ['', day] : [''])
+      const scopeDays = day ? ['', day, ...(day <= through ? [reported] : [])] : [''];
+      for (const scopeDay of scopeDays)
         for (const target of ['', ...groups.map((g) => g.name)]) {
           const value = build(scopeDay, target);
           const options = (detail.evaluations ?? []).filter(

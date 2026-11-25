@@ -21,6 +21,7 @@ import {
   type SourceOpinion,
   sharedOpinionTopics,
 } from '../domain/source-opinions.js';
+import { reportThrough, throughKey } from '../domain/time.js';
 import {
   type ReportingWeeks,
   reportingWeeks,
@@ -67,19 +68,25 @@ export class CombinedQueries {
       ({ keywords }) =>
         !enabled || keywords.some((word) => enabled.has(forumKeywordIdentity(word))),
     );
-    const weeks = reportingWeeks(scope.day);
+    // Without a chosen day the report covers every record through yesterday 23:59 (KST).
+    const through = scope.day ? '' : reportThrough();
+    const weeks = reportingWeeks(scope.day || through);
+    /** Saved summaries for an undated scope are read from the through-yesterday snapshot. */
+    const snapshot = <T extends Scope>(value: T): T =>
+      through && !value.day ? { ...value, day: throughKey(through) } : value;
+    const reportFilters: Scope = through ? { ...filters, through } : filters;
     const useKakao = source !== 'pokergosu',
       useForum = source !== 'kakao';
-    const chatRead = useKakao ? this.ports.kakao(filters) : undefined;
-    const forumRead = useForum ? this.ports.forum(filters) : emptySource;
-    const allTime = { day: '', target: '' };
+    const chatRead = useKakao ? this.ports.kakao(snapshot(filters)) : undefined;
+    const forumRead = useForum ? this.ports.forum(snapshot(filters)) : emptySource;
+    const allTime = snapshot({ day: '', target: '' });
     const scopedCombined = !source && (scope.day || scope.target);
     const [chat, forum, allChat, allForum, forumKeywords, lastForumCollection] = await Promise.all([
       chatRead,
       forumRead,
       scopedCombined ? this.ports.kakao(allTime) : chatRead,
       scopedCombined ? this.ports.forum(allTime) : forumRead,
-      useForum ? this.ports.forumKeywords(filters, weeks) : undefined,
+      useForum ? this.ports.forumKeywords(reportFilters, weeks) : undefined,
       useForum ? this.ports.lastForumCollection?.() : undefined,
     ]);
     const reportable = source
@@ -96,7 +103,7 @@ export class CombinedQueries {
       ? configuredGroups.filter(({ name }) => name === scope.target)
       : reportable;
     const kakaoKeywords = useKakao
-      ? await this.ports.kakaoKeywords(filters, groups, weeks)
+      ? await this.ports.kakaoKeywords(reportFilters, groups, weeks)
       : undefined;
     const kakao: SourceOpinion = chat
       ? {
@@ -124,7 +131,9 @@ export class CombinedQueries {
     const forumReasons = async () => {
       const models = scope.target
         ? [forum]
-        : await Promise.all(names.map((target) => this.ports.forum({ ...filters, target })));
+        : await Promise.all(
+            names.map((target) => this.ports.forum(snapshot({ ...filters, target }))),
+          );
       return models.flatMap(({ evidence }) =>
         evidence.flatMap((item): RepresentativeOpinion[] =>
           item.label === 'positive' || item.label === 'negative'
@@ -147,7 +156,7 @@ export class CombinedQueries {
     };
     const [kakaoReasons, pokergosuReasons] = await Promise.all([
       useKakao && this.ports.kakaoRepresentatives
-        ? this.ports.kakaoRepresentatives(filters, names)
+        ? this.ports.kakaoRepresentatives(reportFilters, names)
         : [],
       useForum && forum.available ? forumReasons() : [],
     ]);
@@ -284,7 +293,8 @@ export class CombinedQueries {
         emerging,
       },
       metadata: {
-        days: chat?.metadata.days ?? [],
+        // Days after the cutoff stay out of the picker as well.
+        days: (chat?.metadata.days ?? []).filter((day) => day <= (through || day)),
         source: chat?.metadata.source ?? ('legacy' as const),
         targets: reportable.map((g) => ({
           name: g.name,
@@ -314,7 +324,12 @@ export class CombinedQueries {
       weekly: { weeks, rows: weeklyRows },
       topics: sharedOpinionTopics(kakao.evidence, forum.evidence),
       collectionState: chat?.overview.collectionState ?? 'snapshot',
-      briefing: { generatedAt: Date.now(), pokergosuCollectedAt: lastForumCollection ?? null },
+      briefing: {
+        generatedAt: Date.now(),
+        pokergosuCollectedAt: lastForumCollection ?? null,
+        /** Last Korean day included; empty when a single day is chosen. */
+        through,
+      },
     };
   }
 }

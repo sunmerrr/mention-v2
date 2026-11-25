@@ -49,6 +49,8 @@ export interface Dataset {
 export interface Scope {
   day: string;
   target: string;
+  /** Last Korean day included when no day is chosen; set by the report, never by the request. */
+  through?: string;
 }
 export interface ConversationFilter extends Scope {
   label: string;

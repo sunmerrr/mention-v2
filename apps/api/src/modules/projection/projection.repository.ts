@@ -21,6 +21,7 @@ import {
 } from '@app/shared/monitoring/domain/model';
 import { conversationRelatedKeywords } from '@app/shared/monitoring/domain/related-keywords';
 import { opinionLabels } from '@app/shared/monitoring/domain/source-opinions';
+import { isThroughKey, reportThrough } from '@app/shared/monitoring/domain/time';
 import { type ReportingWeeks, WeeklyOpinions } from '@app/shared/monitoring/domain/weekly-opinions';
 import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { init } from '@paralleldrive/cuid2';
@@ -132,6 +133,7 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
           : null;
         const days = [eq(conversations.generationPk, pk)];
         if (scope.day) days.push(eq(conversations.day, scope.day));
+        else if (scope.through) days.push(lte(conversations.day, scope.through));
         if (scope.target) {
           days.push(sql`${conversations.body}->'targets' ? ${scope.target}`);
           days.push(
@@ -229,7 +231,11 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
               eq(conversations.generationPk, pk),
               inArray(labels.target, targets),
               inArray(labels.label, ['positive', 'negative']),
-              scope.day ? eq(conversations.day, scope.day) : undefined,
+              scope.day
+                ? eq(conversations.day, scope.day)
+                : scope.through
+                  ? lte(conversations.day, scope.through)
+                  : undefined,
               sql`length(trim(coalesce(${evaluation}->>'summary', ''))) > 0`,
             ),
           )
@@ -259,8 +265,10 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
   async replace(dataset: Dataset) {
     // Fetch/validation/computation happen before opening the write transaction.
     const { conversations: _conversations, ...metadata } = dataset;
+    // The report cutoff is part of the digest, so a new day rebuilds the summaries.
+    const through = reportThrough();
     const digest = createHash('sha256')
-      .update(JSON.stringify({ ...dataset, capturedAt: undefined }))
+      .update(JSON.stringify({ ...dataset, capturedAt: undefined, through }))
       .digest('hex');
     const [previous] = await this.db
       .select({ digest: generations.digest })
@@ -268,7 +276,7 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
       .innerJoin(generations, eq(state.generationPk, generations.pk))
       .where(eq(state.key, 'active'))
       .limit(1);
-    const prepared = previous?.digest === digest ? undefined : await aggregate(dataset);
+    const prepared = previous?.digest === digest ? undefined : await aggregate(dataset, through);
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(271812, 1)`);
       const [current] = await tx
@@ -348,18 +356,27 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
       async (tx) => {
         const generation = await this.active(tx),
           metadata = generation.metadata;
-        const [row] = await tx
-          .select({ body: summaries.body })
-          .from(summaries)
-          .where(
-            and(
-              eq(summaries.generationPk, generation.pk),
-              eq(summaries.day, scope.day),
-              eq(summaries.target, scope.target),
-            ),
-          )
-          .limit(1);
-        const overview = row?.body || summarize({ ...metadata, conversations: [] }, scope);
+        const read = (day: string) =>
+          tx
+            .select({ body: summaries.body })
+            .from(summaries)
+            .where(
+              and(
+                eq(summaries.generationPk, generation.pk),
+                eq(summaries.day, day),
+                eq(summaries.target, scope.target),
+              ),
+            )
+            .limit(1);
+        let [row] = await read(scope.day);
+        // Until the worker builds the new day's cutoff, keep showing the all-time summary.
+        if (!row && isThroughKey(scope.day)) [row] = await read('');
+        const overview =
+          row?.body ||
+          summarize(
+            { ...metadata, conversations: [] },
+            isThroughKey(scope.day) ? { day: '', target: scope.target } : scope,
+          );
         return {
           overview,
           metadata: {
