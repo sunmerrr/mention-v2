@@ -281,7 +281,6 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
           </ReportSection>
           {!source && result.classified > 0 && <SourceComparison result={result} data={data} />}
         </div>
-        <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
         <div className="ds-briefing-pair">
           <KeywordChangeCard
             insights={data.insights}
@@ -292,6 +291,7 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
           />
           <KeywordEmergingCard insights={data.insights} />
         </div>
+        <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
         <KeywordMentionsSection data={data} source={source} />
         {weekly && (
           <>
