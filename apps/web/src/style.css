@@ -738,3 +738,286 @@ mark {
   object-fit: contain;
   border-radius: var(--mention-radius-control);
 }
+
+/* Conversation detail drawn like a KakaoTalk room: date pills, grouped bubbles, own messages right. */
+.kakao-chat {
+  --kakao-bg: #bacee0;
+  --kakao-own: #fee500;
+  --kakao-other: #ffffff;
+  --kakao-ink: #191919;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 12px 16px;
+  border-radius: var(--mention-radius-surface);
+  background: var(--kakao-bg);
+  color: var(--kakao-ink);
+}
+.kakao-date,
+.kakao-notice {
+  align-self: center;
+  margin: 12px 0 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.14);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kakao-notice {
+  margin-block-start: 6px;
+  background: rgb(255 255 255 / 0.55);
+  color: #3a4a5a;
+}
+.kakao-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-inline-size: 100%;
+}
+.kakao-row[data-first] {
+  margin-block-start: 8px;
+}
+.kakao-row[data-own] {
+  justify-content: flex-end;
+}
+.kakao-avatar,
+.kakao-avatar-space {
+  flex: none;
+  inline-size: 38px;
+  block-size: 38px;
+}
+.kakao-avatar {
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: #9bb5cf;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+.kakao-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-inline-size: 0;
+  max-inline-size: min(72%, 520px);
+}
+.kakao-row[data-own] .kakao-body {
+  align-items: flex-end;
+}
+.kakao-name {
+  font-size: 12px;
+  color: #3a4a5a;
+}
+.kakao-reference {
+  font-size: 11px;
+  color: #4a5a6a;
+}
+.kakao-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  max-inline-size: 100%;
+}
+.kakao-row[data-own] .kakao-line {
+  flex-direction: row-reverse;
+}
+.kakao-bubble {
+  position: relative;
+  min-inline-size: 0;
+  padding: 7px 10px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--kakao-other);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.kakao-row[data-own] .kakao-bubble {
+  border-radius: 14px 4px 14px 14px;
+  background: var(--kakao-own);
+}
+.kakao-row:not([data-first]) .kakao-bubble {
+  border-radius: 14px;
+}
+.kakao-bubble p {
+  margin: 0;
+}
+.kakao-bubble .chat-photo {
+  display: block;
+  margin-block-start: 6px;
+}
+.kakao-bubble p + a .chat-photo,
+.kakao-bubble a:first-child .chat-photo {
+  margin-block-start: 0;
+}
+/* The message that matched the keyword gets a ring, so the reason the conversation exists stands out. */
+.kakao-row[data-anchor] .kakao-bubble {
+  box-shadow: 0 0 0 2px var(--mention-chart-negative-text);
+}
+.kakao-time {
+  flex: none;
+  font-size: 10px;
+  color: #556677;
+  white-space: nowrap;
+}
+.kakao-review > * {
+  margin-top: 0 !important;
+}
+.kakao-review button {
+  font-size: 11px;
+  color: #3a4a5a;
+}
+.kakao-background {
+  align-self: stretch;
+  margin: 4px 0;
+}
+.kakao-background > summary {
+  inline-size: fit-content;
+  margin-inline: auto;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.55);
+  color: #3a4a5a;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kakao-background[open] > summary {
+  margin-block-end: 4px;
+}
+.kakao-chat .context-expand {
+  align-self: center;
+}
+@media (max-width: 520px) {
+  .kakao-chat {
+    padding-inline: 8px;
+  }
+  .kakao-body {
+    max-inline-size: 80%;
+  }
+  .kakao-avatar,
+  .kakao-avatar-space {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+}
+
+/* Pokergosu post detail drawn like a community board: title block, body, then a threaded comment list. */
+.board-post,
+.board-comments {
+  margin-block-end: var(--mention-space-4);
+  padding: var(--mention-space-5);
+  border: 1px solid var(--mention-border);
+  border-radius: var(--mention-radius-surface);
+  background: var(--color-panel-solid);
+}
+.board-head {
+  display: grid;
+  gap: 6px;
+  padding-block-end: var(--mention-space-4);
+  border-block-end: 2px solid var(--gray-12);
+}
+.board-source {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mention-chart-pokergosu);
+}
+.board-title {
+  margin: 0;
+  font-size: var(--font-size-6);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.board-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--mention-text-secondary);
+}
+.board-meta b {
+  color: var(--gray-12);
+}
+.board-keywords {
+  padding-block: var(--mention-space-3);
+  border-block-end: 1px solid var(--mention-border-subtle);
+}
+.board-body {
+  padding-block: var(--mention-space-5);
+  line-height: 1.75;
+}
+.board-comments-head {
+  display: grid;
+  gap: 2px;
+  padding-block-end: var(--mention-space-3);
+  border-block-end: 2px solid var(--gray-12);
+}
+.board-comments-head h3 {
+  margin: 0 0 4px;
+  font-size: var(--font-size-4);
+}
+.board-comments-head h3 b {
+  color: var(--mention-chart-pokergosu);
+}
+.board-thread,
+.board-replies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-replies {
+  padding-inline-start: 24px;
+}
+.board-replies[data-flat] {
+  padding-inline-start: 0;
+}
+.board-comment-card {
+  padding: var(--mention-space-3) var(--mention-space-2);
+  border-block-end: 1px solid var(--mention-border-subtle);
+}
+.board-comment[data-reply] > .board-comment-card {
+  background: var(--gray-2);
+}
+.board-comment-card[data-keyword] {
+  box-shadow: inset 3px 0 0 var(--mention-chart-pokergosu);
+}
+.board-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-block-end: 4px;
+  font-size: 13px;
+}
+.board-comment-head > span {
+  font-size: 12px;
+  color: var(--mention-text-secondary);
+}
+.board-reply-mark {
+  color: var(--mention-text-secondary);
+}
+.board-depth {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--gray-4);
+}
+.board-comment-text {
+  margin: 0;
+  font-size: 14px;
+}
+.board-mention {
+  color: var(--mention-chart-pokergosu);
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .board-post,
+  .board-comments {
+    padding: var(--mention-space-3);
+  }
+  .board-title {
+    font-size: var(--font-size-5);
+  }
+  .board-replies {
+    padding-inline-start: 12px;
+  }
+}

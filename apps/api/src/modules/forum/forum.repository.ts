@@ -47,6 +47,7 @@ import {
   forumReadModels,
   forumReviewHistory,
   forumReviewReceipts,
+  forumSourceEvidence,
 } from '../../db/schema.js';
 import { config } from '../../shared/config/index.js';
 import { AppError } from '../../shared/errors/app-error.js';
@@ -419,10 +420,25 @@ export class ForumRepository {
       .from(forumPosts)
       .where(eq(forumPosts.sourceId, id));
     if (!row) return null;
-    return {
+    const detail = {
       ...row.detail,
       ...(row.card ? { post: row.card } : {}),
       ...(row.evaluations ? { evaluations: row.evaluations } : {}),
+    };
+    if (detail.comments.every((comment) => comment.parentId !== undefined)) return detail;
+    // Posts processed before replies were carried keep them only in the raw evidence.
+    const links = await this.db.execute<{ id: string; parent: string | null }>(sql`
+      select comment->>'id' as id, comment->>'parent_id' as parent
+      from ${forumSourceEvidence}, jsonb_array_elements(${forumSourceEvidence.raw}->'comments') as comment
+      where ${forumSourceEvidence.sourceId} = ${id}
+    `);
+    const parents = new Map(links.rows.map(({ id: comment, parent }) => [comment, parent]));
+    return {
+      ...detail,
+      comments: detail.comments.map((comment) => ({
+        ...comment,
+        parentId: comment.parentId ?? parents.get(comment.id) ?? null,
+      })),
     };
   }
   async list(input: PokergosuListInput, cursor?: PokergosuCursor): Promise<PokergosuPage> {

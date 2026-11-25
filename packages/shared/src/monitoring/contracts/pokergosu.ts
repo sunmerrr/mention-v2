@@ -87,6 +87,8 @@ export interface PokergosuComment {
   text: string;
   hasMedia: boolean;
   keywords: string[];
+  /** The comment this one replies to; null or absent for a top-level comment. */
+  parentId?: string | null;
 }
 export interface PokergosuDetail {
   evaluations?: ForumEvaluation[];
@@ -161,6 +163,7 @@ export const pokergosuDetailSchema = z.object({
       text: z.string(),
       hasMedia: z.boolean(),
       keywords: z.array(z.string()),
+      parentId: z.string().nullable().optional(),
     }),
   ),
   commentsLimited: z.boolean(),

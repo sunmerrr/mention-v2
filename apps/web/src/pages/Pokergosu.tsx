@@ -1,4 +1,5 @@
 import type {
+  PokergosuComment,
   PokergosuImage,
   PokergosuPost,
   PokergosuSummary,
@@ -9,11 +10,12 @@ import {
   ArrowUpRight,
   CheckCheck,
   Clock3,
+  CornerDownRight,
   FileText,
   MessageSquareText,
   RefreshCw,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
 import { Empty, Failure, Pending, Sentiment, time } from '../components/ui';
@@ -30,7 +32,6 @@ import {
   ReadingTable,
   Section,
   Select,
-  Separator,
   Table,
   Text,
   TextField,
@@ -512,6 +513,76 @@ function PostList() {
     </>
   );
 }
+/** Replies indent up to this depth; deeper ones stay at it and name who they answer. */
+const replyIndentLimit = 4;
+
+/** Comments as the board shows them: replies under their parent, in the order they were saved. */
+function CommentThread({ comments, postId }: { comments: PokergosuComment[]; postId: string }) {
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  const children = new Map<string, PokergosuComment[]>();
+  const roots: PokergosuComment[] = [];
+  for (const comment of comments) {
+    const parent = comment.parentId ? byId.get(comment.parentId) : undefined;
+    if (parent) children.set(parent.id, [...(children.get(parent.id) ?? []), comment]);
+    else roots.push(comment);
+  }
+  const render = (comment: PokergosuComment, depth: number): ReactNode => {
+    const replies = children.get(comment.id) ?? [];
+    const parent = comment.parentId ? byId.get(comment.parentId) : undefined;
+    // A reply whose parent was not saved still shows that it answers someone.
+    const missingParent = !!comment.parentId && !parent;
+    return (
+      <li
+        key={comment.id}
+        className="board-comment"
+        data-reply={depth > 0 || missingParent || undefined}
+      >
+        <div className="board-comment-card" data-keyword={comment.keywords.length > 0 || undefined}>
+          <div className="board-comment-head">
+            {(depth > 0 || missingParent) && (
+              <CornerDownRight size={14} aria-hidden="true" className="board-reply-mark" />
+            )}
+            <b>{comment.author || '작성자 미확인'}</b>
+            <span>{comment.publishedAt || '작성 시각 미확인'}</span>
+            {depth >= replyIndentLimit && <span className="board-depth">{depth}단계 답글</span>}
+          </div>
+          <p className="message-copy board-comment-text">
+            {depth > replyIndentLimit && parent && (
+              <span className="board-mention">@{parent.author || '작성자 미확인'} </span>
+            )}
+            {missingParent && (
+              <span className="board-mention">저장되지 않은 댓글에 단 답글 · </span>
+            )}
+            {comment.text || '이미지·미디어 댓글 (텍스트 해석 생략)'}
+          </p>
+          {comment.hasMedia && comment.text && (
+            <Text as="p" size="1" color="gray">
+              미디어 포함 · 이미지 내용 해석 생략
+            </Text>
+          )}
+          <ImageGallery images={comment.images} skipped={comment.imagesSkipped} postId={postId} />
+          {comment.hasMedia && !comment.images?.length && (
+            <Text as="p" size="1" color="gray">
+              이전 수집본은 미디어 표시만 있고 이미지 주소가 남아 있지 않을 수 있습니다.
+            </Text>
+          )}
+          {comment.keywords.length > 0 && (
+            <Box mt="2">
+              <Keywords values={comment.keywords} />
+            </Box>
+          )}
+        </div>
+        {replies.length > 0 && (
+          <ol className="board-replies" data-flat={depth + 1 > replyIndentLimit || undefined}>
+            {replies.map((reply) => render(reply, depth + 1))}
+          </ol>
+        )}
+      </li>
+    );
+  };
+  return <ol className="board-thread">{roots.map((comment) => render(comment, 0))}</ol>;
+}
+
 function PostDetail({ id }: { id: string }) {
   const query = useQuery(pokergosuDetailQuery(id)),
     { search } = useLocation();
@@ -569,75 +640,53 @@ function PostDetail({ id }: { id: string }) {
                 )}
               </Section>
             )}
-            <Section
-              title={data.post.title}
-              description={`${data.post.author || '작성자 미확인'} · ${data.post.publishedAt || '작성 시각 미확인'}`}
-            >
-              <Flex align="center" gap="3" wrap="wrap" mb="4">
+            <article className="board-post" aria-label="게시글 원문">
+              <header className="board-head">
+                <span className="board-source">포커고수 게시글</span>
+                <h2 className="board-title">{data.post.title}</h2>
+                <div className="board-meta">
+                  <b>{data.post.author || '작성자 미확인'}</b>
+                  <span>{data.post.publishedAt || '작성 시각 미확인'}</span>
+                  <span>댓글 {data.post.commentCount}</span>
+                  <span>마지막 확인 {time(data.post.checkedAt)}</span>
+                </div>
+              </header>
+              <div className="board-keywords">
                 <Keywords values={data.post.keywords} />
-
-                <Text size="1" color="gray">
-                  마지막 확인 {time(data.post.checkedAt)}
-                </Text>
-              </Flex>
-              <Text as="p" size="2" className="message-copy">
+              </div>
+              <Text as="p" size="3" className="message-copy board-body">
                 {data.body || '저장된 텍스트 본문이 없습니다. 이미지 내용은 해석하지 않습니다.'}
               </Text>
               <ImageGallery images={data.images} skipped={data.imagesSkipped} postId={id} />
-            </Section>
-            <Section
-              title={`저장된 댓글 ${data.post.commentCount}개`}
-              description={`키워드 일치 ${data.post.matchedComments}개 · ${data.coverage === 'visible-complete' ? '수집 당시 표시된 댓글 기준' : '댓글 일부가 누락됐거나 전체 범위를 확인하지 못했습니다.'}`}
-            >
-              <Text as="p" size="1" color="gray" mb="4">
-                화면 표시 총수 {data.reportedComments ?? '미확인'} · 읽지 못해 건너뜀{' '}
-                {data.skippedComments}개 · 표시되지 않은 댓글 {data.unavailableComments}개. 이미지
-                내용은 해석하지 않습니다.
-              </Text>
+            </article>
+            <section className="board-comments" aria-label="댓글">
+              <header className="board-comments-head">
+                <h3>
+                  댓글 <b>{data.post.commentCount}</b>
+                </h3>
+                <Text as="p" size="1" color="gray">
+                  키워드 일치 {data.post.matchedComments}개 ·{' '}
+                  {data.coverage === 'visible-complete'
+                    ? '수집 당시 표시된 댓글 기준'
+                    : '댓글 일부가 누락됐거나 전체 범위를 확인하지 못했습니다.'}
+                </Text>
+                <Text as="p" size="1" color="gray">
+                  화면 표시 총수 {data.reportedComments ?? '미확인'} · 읽지 못해 건너뜀{' '}
+                  {data.skippedComments}개 · 표시되지 않은 댓글 {data.unavailableComments}개. 이미지
+                  내용은 해석하지 않습니다.
+                </Text>
+              </header>
               {data.comments.length ? (
-                data.comments.map((comment) => (
-                  <Box key={comment.id} mb="4">
-                    <Flex gap="2" wrap="wrap" mb="2">
-                      <Text size="2" weight="medium">
-                        {comment.author || '작성자 미확인'}
-                      </Text>
-                      <Text size="1" color="gray">
-                        {comment.publishedAt || '작성 시각 미확인'}
-                      </Text>
-                    </Flex>
-                    <Text as="p" size="2" className="message-copy">
-                      {comment.text || '이미지·미디어 댓글 (텍스트 해석 생략)'}
-                    </Text>
-                    {comment.hasMedia && comment.text && (
-                      <Text as="p" size="1" color="gray">
-                        미디어 포함 · 이미지 내용 해석 생략
-                      </Text>
-                    )}
-                    <ImageGallery
-                      images={comment.images}
-                      skipped={comment.imagesSkipped}
-                      postId={id}
-                    />
-                    {comment.hasMedia && !comment.images?.length && (
-                      <Text as="p" size="1" color="gray">
-                        이전 수집본은 미디어 표시만 있고 이미지 주소가 남아 있지 않을 수 있습니다.
-                      </Text>
-                    )}
-                    <Box mt="2">
-                      <Keywords values={comment.keywords} />
-                    </Box>
-                    <Separator size="4" mt="4" />
-                  </Box>
-                ))
+                <CommentThread comments={data.comments} postId={id} />
               ) : (
                 <Empty>저장된 댓글이 없습니다.</Empty>
               )}
               {data.commentsLimited && (
-                <Text as="p" size="2" color="gray">
+                <Text as="p" size="2" color="gray" mt="3">
                   저장된 댓글 중 처음 100개를 표시합니다. 나머지는 포커고수 원문에서 확인해 주세요.
                 </Text>
               )}
-            </Section>
+            </section>
           </>
         )
       )}

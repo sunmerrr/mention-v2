@@ -38,6 +38,7 @@ export function forumDetail(
     images: c.images.map(image),
     imagesSkipped: c.images_skipped,
     keywords: keywordMatches(c.text, words),
+    parentId: c.parent_id ?? null,
   }));
   const keywords = [...new Set([...own, ...comments.flatMap((c) => c.keywords)])].sort();
   return {
