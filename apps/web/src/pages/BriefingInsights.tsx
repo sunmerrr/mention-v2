@@ -5,7 +5,7 @@ import type {
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
 import { ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type BriefingSource, combinedKeywordHref } from '../combined-query';
 import { Badge, Popover, ReportSection, Text, TextLink, Tooltip } from '../design-system';
@@ -283,9 +283,6 @@ function StanceTip({
           <b>지난주 {stance.name} 의견</b> {reason}
         </span>
       )}
-      <span className="ds-briefing-tip-hint">
-        클릭하면 지난주 {stance.name} 의견 목록으로 이동합니다.
-      </span>
     </span>
   );
 }
@@ -341,22 +338,48 @@ function StanceColumns({
 }) {
   const name = stances.find(({ key }) => key === stance)?.name ?? '';
   const label = `${keyword} 지난주 ${name} 의견 보기`;
-  if (source)
+  const [tipOpen, setTipOpen] = useState(false);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  // The tooltip itself is clickable: straight to the source's list, or to the source chooser.
+  if (source) {
+    const href = evidenceHref(source, keyword, stance, week, origin);
     return (
-      <Tooltip content={tip}>
+      <Tooltip
+        content={
+          <Link className="ds-briefing-tip-link" to={href}>
+            {tip}
+          </Link>
+        }
+      >
         <Link
           className="ds-briefing-column-group"
           data-stance={stance}
           aria-label={label}
-          to={evidenceHref(source, keyword, stance, week, origin)}
+          to={href}
         >
           {children}
         </Link>
       </Tooltip>
     );
+  }
   return (
-    <Popover.Root>
-      <Tooltip content={tip}>
+    <Popover.Root open={chooserOpen} onOpenChange={setChooserOpen}>
+      <Tooltip
+        open={tipOpen && !chooserOpen}
+        onOpenChange={setTipOpen}
+        content={
+          <button
+            type="button"
+            className="ds-briefing-tip-link"
+            onClick={() => {
+              setTipOpen(false);
+              setChooserOpen(true);
+            }}
+          >
+            {tip}
+          </button>
+        }
+      >
         <Popover.Trigger>
           <button
             type="button"

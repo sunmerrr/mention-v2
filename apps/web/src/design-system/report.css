@@ -1401,10 +1401,17 @@
   }
 }
 
-.ds-briefing-tip-hint {
-  margin-block-start: var(--mention-space-1);
-  font-size: 11px;
-  opacity: 0.75;
+.ds-briefing-tip-link {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
 }
 .ds-briefing-evidence {
   display: grid;
