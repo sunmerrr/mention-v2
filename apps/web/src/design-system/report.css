@@ -1031,7 +1031,7 @@
 /* One shared column chart: y labels beside a horizontally scrollable row of keyword groups. */
 .ds-briefing-chart {
   --chart-plot: 11rem;
-  --chart-head: 2rem;
+  --chart-head: 1.25rem;
   display: grid;
   grid-template-columns: 2.5rem minmax(0, 1fr);
   margin-block: var(--mention-space-2) var(--mention-space-3);
@@ -1133,8 +1133,8 @@
   inline-size: 100%;
 }
 .ds-briefing-column-trend {
-  font-size: 10px;
-  line-height: 1;
+  margin-inline-start: 1px;
+  font-size: 9px;
 }
 .ds-briefing-column-trend[data-signal="bad"] {
   color: var(--mention-chart-negative-text);
@@ -1353,6 +1353,10 @@
   }
 }
 @media (max-width: 720px) {
+  /* Narrow bars need the room for a percent and its trend arrow side by side. */
+  .ds-briefing-chart-groups {
+    grid-auto-columns: minmax(11rem, 1fr);
+  }
   .ds-briefing-arrow-row {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: var(--mention-space-1);

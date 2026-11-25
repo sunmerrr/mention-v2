@@ -329,17 +329,19 @@ function KeywordColumnsChart({
                             aria-label={`${name} ${stance} ${label} ${percent(share)}`}
                           >
                             <span className="ds-briefing-column-track">
-                              {week === 'current' &&
-                                Math.abs(to[key] - from[key]) >= trendMinimum && (
-                                  <span
-                                    className="ds-briefing-column-trend"
-                                    data-signal={signalOf(key, from[key], to[key])}
-                                    aria-hidden="true"
-                                  >
-                                    {to[key] > from[key] ? '▲' : '▼'}
-                                  </span>
-                                )}
-                              <span className="ds-briefing-column-value">{percent(share)}</span>
+                              <span className="ds-briefing-column-value">
+                                {percent(share)}
+                                {week === 'current' &&
+                                  Math.abs(to[key] - from[key]) >= trendMinimum && (
+                                    <span
+                                      className="ds-briefing-column-trend"
+                                      data-signal={signalOf(key, from[key], to[key])}
+                                      aria-hidden="true"
+                                    >
+                                      {to[key] > from[key] ? '▲' : '▼'}
+                                    </span>
+                                  )}
+                              </span>
                               <span
                                 className="ds-briefing-column-fill"
                                 style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
