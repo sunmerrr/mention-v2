@@ -697,6 +697,8 @@
   color: var(--mention-text-action);
 }
 .ds-chart-row-metrics {
+  display: inline-flex;
+  gap: var(--mention-space-2);
   flex: none;
   color: var(--mention-text-secondary);
   font-size: var(--mention-font-caption);
@@ -800,6 +802,12 @@
 .ds-analysis-chart [data-tone="positive"] {
   --mention-line-color: var(--mention-chart-positive);
 }
+.ds-chart-row-metrics [data-tone="positive"] {
+  color: var(--mention-chart-positive-text);
+}
+.ds-chart-row-metrics [data-tone="negative"] {
+  color: var(--mention-chart-negative-text);
+}
 .ds-analysis-chart [data-tone="negative"] {
   --mention-line-color: var(--mention-chart-negative);
 }
@@ -808,6 +816,28 @@
 }
 .ds-bar-legend [data-tone="negative"] i {
   border-block-start-style: solid;
+}
+.ds-stack-legend i {
+  inline-size: 0.7em;
+  block-size: 0.7em;
+  border: 0;
+  border-radius: 2px;
+  background: var(--mention-chart-tone);
+}
+.ds-stack-legend [data-tone="negative"] {
+  --mention-chart-tone: var(--mention-chart-negative);
+}
+.ds-stack-legend [data-tone="positive"] {
+  --mention-chart-tone: var(--mention-chart-positive);
+}
+.ds-stack-legend [data-tone="neutral"] {
+  --mention-chart-tone: var(--mention-chart-neutral);
+}
+.ds-stack-legend [data-tone="unreviewed"] {
+  --mention-chart-tone: var(--mention-chart-unreviewed);
+}
+.ds-stack-legend [data-tone="unreviewed"] i {
+  box-shadow: inset 0 0 0 1px var(--mention-border);
 }
 @media (max-width: 1023px) {
   .ds-report-aside {
@@ -1134,6 +1164,16 @@
   font-weight: 700;
   color: var(--gray-12);
 }
+.ds-briefing-column-value {
+  display: grid;
+  justify-items: center;
+  line-height: 1.25;
+}
+.ds-briefing-column-value small {
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.85;
+}
 /* The label sits directly on its bar; a full bar pushes its label into the chart head above the plot. */
 .ds-briefing-column-track {
   display: flex;
@@ -1402,5 +1442,105 @@
   .ds-briefing-reason-columns {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mention-space-3);
+  }
+}
+
+/* Report summary: surge alerts beside last week's counts. */
+.ds-briefing-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mention-space-4);
+}
+@media (min-width: 900px) {
+  .ds-briefing-summary {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: stretch;
+  }
+}
+.ds-briefing-surge {
+  display: grid;
+  align-content: start;
+  gap: var(--mention-space-2);
+  padding: var(--mention-space-3);
+  border-radius: var(--mention-radius-control);
+  background: var(--mention-bg-subtle);
+}
+.ds-briefing-surge[data-alert] {
+  background: color-mix(in srgb, var(--mention-chart-negative) 10%, var(--color-panel-solid));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mention-chart-negative) 35%, transparent);
+}
+.ds-briefing-surge-head {
+  display: flex;
+  align-items: center;
+  gap: var(--mention-space-1);
+  color: var(--mention-text-secondary);
+}
+.ds-briefing-surge[data-alert] .ds-briefing-surge-head {
+  color: var(--mention-chart-negative-text);
+}
+.ds-briefing-surge ul {
+  display: grid;
+  gap: var(--mention-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-2);
+}
+.ds-briefing-surge a {
+  color: var(--gray-12);
+  text-decoration: none;
+}
+.ds-briefing-surge a:hover {
+  text-decoration: underline;
+}
+.ds-briefing-surge a > span {
+  color: var(--mention-text-secondary);
+}
+.ds-briefing-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mention-space-2);
+}
+.ds-briefing-kpi {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--mention-space-3);
+  border-radius: var(--mention-radius-control);
+  background: var(--mention-bg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.ds-briefing-kpi > .ds-chart-tone-label {
+  font-size: var(--font-size-2);
+  font-weight: 600;
+}
+.ds-briefing-kpi > strong {
+  font-size: var(--font-size-6);
+  line-height: 1.2;
+}
+.ds-briefing-kpi-delta {
+  font-size: var(--font-size-2);
+  font-weight: 600;
+  color: var(--gray-12);
+}
+.ds-briefing-kpi-delta[data-stance="negative"] {
+  color: var(--mention-chart-negative-text);
+}
+.ds-briefing-kpi-delta[data-stance="positive"] {
+  color: var(--mention-chart-positive-text);
+}
+.ds-briefing-kpi-delta[data-flat] {
+  color: var(--mention-text-secondary);
+}
+.ds-briefing-kpi-note {
+  font-size: var(--font-size-1);
+  color: var(--mention-text-secondary);
+}
+@media (max-width: 520px) {
+  .ds-briefing-kpi {
+    padding: var(--mention-space-2);
+  }
+  .ds-briefing-kpi > strong {
+    font-size: var(--font-size-4);
   }
 }

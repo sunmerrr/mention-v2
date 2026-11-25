@@ -4,7 +4,7 @@ import type {
   RepresentativeOpinion,
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
-import { ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type BriefingSource, combinedKeywordHref } from '../combined-query';
@@ -291,7 +291,17 @@ function StanceTip({
 /** Moves smaller than this read as flat, so they get no ▲/▼ or color. */
 const trendMinimum = 0.03;
 /** Bars at least this tall carry their percent inside; shorter ones show it on top. */
-const insideMinimum = 0.1;
+const insideMinimum = 0.15;
+
+/** A bar's share with its record count beneath, so a big percent from a thin week reads as such. */
+function ColumnValue({ share, records }: { share: number; records: number }) {
+  return (
+    <span className="ds-briefing-column-value">
+      {percent(share)}
+      <small>{count(records)}건</small>
+    </span>
+  );
+}
 
 /** The percentage-point move printed above last week's bar, in its stance's color. */
 function ColumnChange({
@@ -401,34 +411,41 @@ function KeywordColumnsChart({
                       }
                     >
                       {[
-                        { week: 'previous', label: '2주 전', share: from[key] },
-                        { week: 'current', label: '지난주', share: to[key] },
-                      ].map(({ week: column, label, share }) => (
-                        <span
-                          key={column}
-                          className="ds-briefing-column"
-                          data-week={column}
-                          role="img"
-                          aria-label={`${name} ${stance} ${label} ${percent(share)}`}
-                        >
-                          <span className="ds-briefing-column-track">
-                            {column === 'current' && (
-                              <ColumnChange stance={key} from={from[key]} to={to[key]} />
-                            )}
-                            {share < insideMinimum && (
-                              <span className="ds-briefing-column-value">{percent(share)}</span>
-                            )}
-                            <span
-                              className="ds-briefing-column-fill"
-                              style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
-                            >
-                              {share >= insideMinimum && (
-                                <span className="ds-briefing-column-value">{percent(share)}</span>
+                        { week: 'previous', label: '2주 전', mix: from },
+                        { week: 'current', label: '지난주', mix: to },
+                      ]
+                        .map(({ week: column, label, mix }) => ({
+                          column,
+                          label,
+                          share: mix[key],
+                          records: Math.round(mix[key] * mix.classified),
+                        }))
+                        .map(({ column, label, share, records }) => (
+                          <span
+                            key={column}
+                            className="ds-briefing-column"
+                            data-week={column}
+                            role="img"
+                            aria-label={`${name} ${stance} ${label} ${percent(share)}, ${count(records)}건`}
+                          >
+                            <span className="ds-briefing-column-track">
+                              {column === 'current' && (
+                                <ColumnChange stance={key} from={from[key]} to={to[key]} />
                               )}
+                              {share < insideMinimum && (
+                                <ColumnValue share={share} records={records} />
+                              )}
+                              <span
+                                className="ds-briefing-column-fill"
+                                style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
+                              >
+                                {share >= insideMinimum && (
+                                  <ColumnValue share={share} records={records} />
+                                )}
+                              </span>
                             </span>
                           </span>
-                        </span>
-                      ))}
+                        ))}
                     </StanceColumns>
                   );
                 })}
@@ -487,6 +504,186 @@ function ColumnLegend({ pair }: { pair: NonNullable<Insights['comparison']> }) {
         지난주 {shortDay(pair.current.start)}
       </span>
     </div>
+  );
+}
+
+/** Last week's negative records must reach this before any rise counts as a surge. */
+const surgeMinimum = 3;
+/** A count rise of at least this rate (and {@link surgeMinimum} records) is a surge. */
+const surgeRate = 0.5;
+/** A share rise of at least this many points, on samples of {@link shareSampleMinimum}+, is a surge. */
+const surgePoints = 0.1;
+
+type WeekTotals = { mentions: number; classified: number; negative: number; positive: number };
+function totalsOf(values: (WeekValue | null | undefined)[]): WeekTotals {
+  return values.reduce<WeekTotals>(
+    (sum, value) => ({
+      mentions: sum.mentions + (value?.mentions ?? 0),
+      classified: sum.classified + (value?.classified ?? 0),
+      negative: sum.negative + (value?.negative ?? 0),
+      positive: sum.positive + (value?.positive ?? 0),
+    }),
+    { mentions: 0, classified: 0, negative: 0, positive: 0 },
+  );
+}
+
+/** Why a keyword's negative side surged last week, or null when it did not. */
+function negativeSurge(from: WeekTotals, to: WeekTotals) {
+  if (to.negative < surgeMinimum) return null;
+  const added = to.negative - from.negative;
+  const countSurge =
+    added >= surgeMinimum && (!from.negative || added / from.negative >= surgeRate);
+  const comparable = Math.min(from.classified, to.classified) >= shareSampleMinimum;
+  const shareMove = comparable ? to.negative / to.classified - from.negative / from.classified : 0;
+  if (!countSurge && shareMove < surgePoints) return null;
+  return { added, shareMove: comparable ? shareMove : null };
+}
+
+function countDelta(from: number, to: number) {
+  const added = to - from;
+  const sign = added > 0 ? '+' : added < 0 ? '−' : '±';
+  return `${sign}${count(Math.abs(added))}건${from ? ` (${mentionDelta(from, to)})` : ''}`;
+}
+
+function SummaryTile({
+  label,
+  tone,
+  from,
+  to,
+  share,
+}: {
+  label: string;
+  tone?: Stance;
+  from: number;
+  to: number;
+  share?: string;
+}) {
+  return (
+    <div className="ds-briefing-kpi">
+      <span className="ds-chart-tone-label" data-tone={tone}>
+        {label}
+      </span>
+      <strong>{count(to)}건</strong>
+      <span
+        className="ds-briefing-kpi-delta"
+        data-stance={tone}
+        data-flat={from === to || undefined}
+      >
+        {from !== to && (to > from ? '▲' : '▼')} {countDelta(from, to)}
+      </span>
+      <span className="ds-briefing-kpi-note">
+        2주 전 {count(from)}건{share ? ` · ${share}` : ''}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The top of a report: keywords whose negative side surged last week, then last week's counts
+ * against the week before. With a target it reads that keyword alone.
+ */
+export function WeekSummaryCard({
+  insights,
+  weekly,
+  source,
+  target,
+}: {
+  insights: Insights;
+  weekly: Weekly;
+  source?: BriefingSource;
+  target?: string;
+}) {
+  const pair = insights.comparison;
+  if (!pair) return null;
+  const current = weekly.weeks.findIndex(({ start }) => start === pair.current.start);
+  const previous = weekly.weeks.findIndex(({ start }) => start === pair.previous.start);
+  const rows = weekly.rows.filter(({ name }) => !target || name === target);
+  const from = totalsOf(rows.map(({ values }) => values[previous]));
+  const to = totalsOf(rows.map(({ values }) => values[current]));
+  const origin = source ? `/${source}` : '/';
+  const surges = rows.flatMap(({ name, values }) => {
+    const before = totalsOf([values[previous]]);
+    const after = totalsOf([values[current]]);
+    const surge = negativeSurge(before, after);
+    return surge ? [{ name, before, after, ...surge }] : [];
+  });
+  const share = (totals: WeekTotals, stance: Stance) =>
+    totals.classified ? `분류 중 ${percent(totals[stance] / totals.classified)}` : '';
+  const shareLine = (stance: Stance) => {
+    const now = share(to, stance);
+    const before = share(from, stance);
+    return now && before ? `${before.replace('분류 중 ', '')} → ${now}` : now;
+  };
+  return (
+    <ReportSection card title="지난주 요약" description={comparisonLabel(insights)}>
+      <div className="ds-briefing-summary">
+        <section
+          className="ds-briefing-surge"
+          data-alert={surges.length > 0 || undefined}
+          aria-label="부정 급증"
+        >
+          <div className="ds-briefing-surge-head">
+            <AlertTriangle size={15} aria-hidden="true" />
+            <b>{surges.length ? `부정 급증 ${surges.length}건` : '부정 급증 없음'}</b>
+            <Tooltip
+              content={`지난주 부정이 ${surgeMinimum}건 이상이면서, 2주 전보다 부정 건수가 ${surgeMinimum}건 이상·${Math.round(surgeRate * 100)}% 이상 늘었거나 부정 비율이 ${Math.round(surgePoints * 100)}%p 이상 오른 키워드입니다. 비율은 두 주 모두 분류 ${shareSampleMinimum}건 이상일 때만 봅니다.`}
+            >
+              <button type="button" className="ds-briefing-info" aria-label="부정 급증 기준">
+                <Info size={12} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+          {surges.length > 0 ? (
+            <ul>
+              {surges.map((surge) => (
+                <li key={surge.name}>
+                  <Link to={evidenceHref(surge.name, 'negative', pair.current, origin, source)}>
+                    <b>{surge.name}</b> 부정 {count(surge.after.negative)}건
+                    <span>
+                      {' '}
+                      (2주 전 {count(surge.before.negative)}건,{' '}
+                      {countDelta(surge.before.negative, surge.after.negative)})
+                      {surge.shareMove !== null &&
+                        ` · 비율 ${percent(surge.before.negative / surge.before.classified)} → ${percent(surge.after.negative / surge.after.classified)}`}
+                    </span>
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Text as="p" size="2" color="gray">
+              {target
+                ? `${target}의 부정은 급증하지 않았습니다.`
+                : '부정이 급증한 키워드가 없습니다.'}
+            </Text>
+          )}
+        </section>
+        <div className="ds-briefing-kpis">
+          <SummaryTile label="언급" from={from.mentions} to={to.mentions} />
+          <SummaryTile
+            label="부정"
+            tone="negative"
+            from={from.negative}
+            to={to.negative}
+            share={shareLine('negative')}
+          />
+          <SummaryTile
+            label="긍정"
+            tone="positive"
+            from={from.positive}
+            to={to.positive}
+            share={shareLine('positive')}
+          />
+        </div>
+      </div>
+      {rows.length > 1 && (
+        <Text as="p" size="1" color="gray" mt="3">
+          키워드별 건수를 더한 값입니다. 한 기록이 여러 키워드에 잡히면 각각 셉니다. 비율의 분모는
+          긍정·부정·중립·혼합으로 분류된 건수입니다.
+        </Text>
+      )}
+    </ReportSection>
   );
 }
 

@@ -11,6 +11,7 @@ import { Disclosure } from './patterns';
 import { Badge, Button, Table, Text, TextLink, VisuallyHidden } from './primitives';
 import type { ComparisonPoint } from './RechartsReportPlots';
 import type { SourceGapRow } from './SourceGapScatter';
+import { weeklyStack } from './weekly-stack';
 
 type KeywordMentionRow = {
   name: string;
@@ -587,11 +588,48 @@ export function WeeklyHeatmap({
   );
 }
 
-type WeeklyValue = { classified: number; positive: number; negative: number };
+type WeeklyValue = { classified: number; positive: number; negative: number; mentions?: number };
 const sentiments = [
   { key: 'positive', label: '긍정' },
   { key: 'negative', label: '부정' },
 ] as const;
+
+/** Splits a week's mentions into the stacked parts; classified records never exceed mentions. */
+function stackParts(value: WeeklyValue) {
+  const mentions = Math.max(value.mentions ?? value.classified, value.classified);
+  return {
+    mentions,
+    negative: value.negative,
+    positive: value.positive,
+    other: Math.max(0, value.classified - value.negative - value.positive),
+    unreviewed: mentions - value.classified,
+  };
+}
+const shareOf = (part: number, value: WeeklyValue) =>
+  value.classified ? ` (${percent(part / value.classified)})` : '';
+function stackSentence(value: WeeklyValue) {
+  const parts = stackParts(value);
+  return `언급 ${number.format(parts.mentions)}건, 부정 ${number.format(parts.negative)}건${shareOf(parts.negative, value)}, 긍정 ${number.format(parts.positive)}건${shareOf(parts.positive, value)}, 중립·혼합 ${number.format(parts.other)}건, 미분류 ${number.format(parts.unreviewed)}건`;
+}
+function StackReadout({ value }: { value: WeeklyValue }) {
+  const parts = stackParts(value);
+  return (
+    <>
+      <span>
+        언급 <strong>{number.format(parts.mentions)}건</strong>
+      </span>
+      {weeklyStack.map(({ key, tone, label }) => (
+        <span key={key} data-tone={tone}>
+          <i />
+          {label} <strong>{number.format(parts[key])}건</strong>
+          {(key === 'negative' || key === 'positive') && value.classified > 0 && (
+            <span className="ds-chart-muted"> {percent(parts[key] / value.classified)}</span>
+          )}
+        </span>
+      ))}
+    </>
+  );
+}
 
 export function WeeklyPlot({
   label,
@@ -602,11 +640,24 @@ export function WeeklyPlot({
   label: string;
   weeks: ChartWeek[];
   values: (WeeklyValue | null)[];
-  variant: 'share' | 'volume';
+  variant: 'share' | 'volume' | 'stacked';
 }) {
   const isShare = variant === 'share';
+  const isStacked = variant === 'stacked';
   const chart = weeks.map((week, index) => {
     const value = values[index];
+    if (isStacked) {
+      const parts = value && stackParts(value);
+      return {
+        week: weekTick(week),
+        classified: value?.classified ?? null,
+        mentions: parts ? parts.mentions : null,
+        negative: parts ? parts.negative : null,
+        positive: parts ? parts.positive : null,
+        other: parts ? parts.other : null,
+        unreviewed: parts ? parts.unreviewed : null,
+      };
+    }
     return {
       week: weekTick(week),
       classified: value?.classified ?? null,
@@ -615,7 +666,8 @@ export function WeeklyPlot({
     };
   });
   const latestIndex = values.reduce(
-    (latest, value, index) => (value?.classified ? index : latest),
+    (latest, value, index) =>
+      (isStacked ? value?.mentions || value?.classified : value?.classified) ? index : latest,
     -1,
   );
   const selection = useChartSelection(chart[latestIndex]?.week ?? chart.at(-1)?.week);
@@ -626,24 +678,37 @@ export function WeeklyPlot({
     const result =
       value == null
         ? '기록 없음'
-        : isShare
-          ? value.classified
-            ? `긍정 ${percent(value.positive / value.classified)}, 부정 ${percent(value.negative / value.classified)}`
-            : '분류 없음'
-          : `분류 ${number.format(value.classified)}건`;
+        : isStacked
+          ? stackSentence(value)
+          : isShare
+            ? value.classified
+              ? `긍정 ${percent(value.positive / value.classified)}, 부정 ${percent(value.negative / value.classified)}`
+              : '분류 없음'
+            : `분류 ${number.format(value.classified)}건`;
     return `${week.start} ~ ${week.through}${week.partial ? ', 부분 집계' : ''}, ${result}`;
   });
 
   const activeWeek = weeks[activeIndex];
   return (
     <figure className="ds-analysis-chart" aria-label={label}>
-      <div className="ds-line-legend ds-chart-readout" aria-live="polite">
+      <div
+        className={`ds-line-legend ds-chart-readout${isStacked ? ' ds-stack-legend' : ''}`}
+        aria-live="polite"
+      >
         {activeWeek && (
           <span className="ds-chart-muted">
             <WeekLabel week={activeWeek} /> 주
           </span>
         )}
-        {isShare ? (
+        {isStacked ? (
+          active ? (
+            <StackReadout value={active} />
+          ) : (
+            <span>
+              <strong>기록 없음</strong>
+            </span>
+          )
+        ) : isShare ? (
           sentiments.map(({ key, label }) => (
             <span key={key} data-tone={key}>
               <i />

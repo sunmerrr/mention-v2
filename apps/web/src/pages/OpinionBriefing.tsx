@@ -2,6 +2,7 @@ import type { CombinedPayload } from '@app/shared/monitoring/application/combine
 import { keywordResult } from '@app/shared/monitoring/domain/keyword-briefing';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   type BriefingSource,
@@ -24,11 +25,11 @@ import {
   ReportSection,
   ReportSheet,
   RouteTabs,
+  Select,
   ShareComparison,
   SourceGapPlot,
   TabNav,
   Text,
-  WeeklyHeatmap,
   WeeklyPlot,
 } from '../design-system';
 import {
@@ -38,6 +39,7 @@ import {
   KeywordReasonsCard,
   RepresentativesCard,
   WeeklyChangesCard,
+  WeekSummaryCard,
 } from './BriefingInsights';
 import CombinedDetails from './CombinedDetails';
 
@@ -84,6 +86,77 @@ function WeeklyScope({ data, source }: { data: CombinedPayload; source?: Briefin
       {last?.partial && ' · * 부분 집계'}
       {source !== 'kakao' && !data.pokergosu.available && ' · 포커고수 데이터 조회 불가'}
     </Text>
+  );
+}
+
+/**
+ * Weekly mentions stacked by stance, so volume and its make-up read in one chart. The overview
+ * can narrow it to one keyword; "전체" adds every keyword's counts.
+ */
+function WeeklyTrendCard({
+  data,
+  source,
+  target,
+}: {
+  data: CombinedPayload;
+  source?: BriefingSource;
+  target?: string;
+}) {
+  const [picked, setPicked] = useState('');
+  const { weeks, rows } = data.weekly;
+  const name = target ?? picked;
+  const chosen = rows.filter((row) => !name || row.name === name);
+  const values = weeks.map((_, index) => {
+    const parts = chosen.map(({ values }) => values[index]).filter((value) => value != null);
+    if (!parts.length) return null;
+    return parts.reduce(
+      (sum, value) => ({
+        mentions: sum.mentions + value.mentions,
+        classified: sum.classified + value.classified,
+        negative: sum.negative + value.negative,
+        positive: sum.positive + value.positive,
+      }),
+      { mentions: 0, classified: 0, negative: 0, positive: 0 },
+    );
+  });
+  return (
+    <ReportSection
+      card
+      title="주간 언급·여론 추이"
+      actions={
+        !target && (
+          <Select.Root
+            value={picked || 'all'}
+            onValueChange={(value) => setPicked(value === 'all' ? '' : value)}
+          >
+            <Select.Trigger aria-label="추이를 볼 키워드">{picked || '전체 키워드'}</Select.Trigger>
+            <Select.Content>
+              <Select.Item value="all">전체 키워드</Select.Item>
+              {rows.map((row) => (
+                <Select.Item key={row.id} value={row.name}>
+                  {row.name}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+        )
+      }
+    >
+      <WeeklyScope data={data} source={source} />
+      <WeeklyPlot
+        label={`${name || '전체 키워드'} 주간 언급·여론 추이`}
+        weeks={weeks}
+        values={values}
+        variant="stacked"
+      />
+      <Text as="p" size="1" color="gray" mt="3">
+        막대 높이는 언급 건수이고, 아래부터 부정·긍정·중립·혼합·미분류 순으로 쌓았습니다. 막대를
+        누르면 그 주의 건수와 비율을 위에 보여줍니다. 비율의 분모는 분류된 건수입니다.{' '}
+        {unitNote(source)} 판단 제외 건은 뺐습니다.
+        {!name &&
+          ' 전체는 키워드별 건수를 더한 값이라, 한 기록이 여러 키워드에 잡히면 각각 셉니다.'}
+      </Text>
+    </ReportSection>
   );
 }
 
@@ -226,6 +299,25 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
   return (
     <>
       <ReportSheet dashboard label={`${row.name} ${source ? sourceLabels[source] : '종합'} 결과`}>
+        <WeekSummaryCard
+          insights={data.insights}
+          weekly={data.weekly}
+          source={source}
+          target={row.name}
+        />
+        {weekly && <WeeklyTrendCard data={data} source={source} target={row.name} />}
+        <div className="ds-briefing-pair">
+          <KeywordChangeCard
+            insights={data.insights}
+            weekly={data.weekly}
+            target={row.name}
+            day={data.scope.day}
+            source={source}
+          />
+          <KeywordEmergingCard insights={data.insights} />
+        </div>
+        <KeywordMentionsSection data={data} source={source} />
+        <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
         <div className="ds-keyword-overview">
           <ReportSection
             card
@@ -281,45 +373,6 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
           </ReportSection>
           {!source && result.classified > 0 && <SourceComparison result={result} data={data} />}
         </div>
-        <div className="ds-briefing-pair">
-          <KeywordChangeCard
-            insights={data.insights}
-            weekly={data.weekly}
-            target={row.name}
-            day={data.scope.day}
-            source={source}
-          />
-          <KeywordEmergingCard insights={data.insights} />
-        </div>
-        <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
-        <KeywordMentionsSection data={data} source={source} />
-        {weekly && (
-          <>
-            <ReportSection card title="주간 긍정·부정 비율">
-              <WeeklyScope data={data} source={source} />
-              <WeeklyPlot
-                label="주간 긍정·부정 비율"
-                weeks={data.weekly.weeks}
-                values={weekly.values}
-                variant="share"
-              />
-              <Text as="p" size="1" color="gray">
-                분모에 중립과 혼합을 포함합니다. 분류가 없는 주에는 비율을 표시하지 않습니다.
-              </Text>
-            </ReportSection>
-            <ReportSection card title="주간 분류 건수">
-              <WeeklyPlot
-                label="주간 분류 건수"
-                weeks={data.weekly.weeks}
-                values={weekly.values}
-                variant="volume"
-              />
-              <Text as="p" size="1" color="gray">
-                위 비율의 분모입니다. ‘–’는 이 키워드의 날짜가 확인된 기록이 없는 주입니다.
-              </Text>
-            </ReportSection>
-          </>
-        )}
       </ReportSheet>
       <CombinedDetails data={data} source={source} />
     </>
@@ -375,90 +428,78 @@ function BriefingIndex({
   );
   return (
     <ReportSheet dashboard label={`${source ? sourceLabels[source] : '종합'} 여론 보고서`}>
+      <WeekSummaryCard insights={data.insights} weekly={data.weekly} source={source} />
+      <WeeklyTrendCard data={data} source={source} />
       <WeeklyChangesCard insights={data.insights} weekly={data.weekly} day={day} source={source} />
-      <div className="ds-overview-comparisons">
-        {(plotted.length > 0 || waiting.length > 0) && (
-          <ReportSection card title="키워드별 긍정·부정 비교">
-            {highlights.length > 0 && (
-              <div className="ds-briefing-highlights">
-                {highlights.map(({ row, result }) => (
-                  <div key={row.id}>
-                    {keywordLink(row.name)}
-                    <Text as="p" size="3" weight="bold">
-                      {leadValue(result)}
-                    </Text>
-                  </div>
-                ))}
-              </div>
-            )}
-            {plotted.length ? (
-              <ShareComparison
-                label="키워드별 긍정·부정 비교"
-                showValues={false}
-                rows={plotted.map(({ row, result }) => ({
-                  id: row.id,
-                  name: row.name,
-                  classified: result.classified,
-                  negative: result.negative,
-                  positive: result.positive,
-                  href: combinedKeywordHref(row.name, day, source),
-                  note: result.leaders.some(({ label }) => label === 'neutral' || label === 'mixed')
-                    ? `${result.leaders.map(({ label }) => labels[label]).join('·')} ${result.leaders.length > 1 ? '동률' : '최다'}`
-                    : undefined,
-                }))}
-              />
-            ) : (
-              <figure className="ds-analysis-chart" aria-label="키워드별 긍정·부정 비교">
-                <Empty>선택한 기간에 분류를 마친 반응이 없습니다.</Empty>
-              </figure>
-            )}
-            {waiting.length > 0 && (
-              <Flex align="center" gap="2" wrap="wrap" mt="4">
-                <Text size="1" color="gray">
-                  분류 완료 0건
-                </Text>
-                {waiting.map(({ row }) => (
-                  <Box key={row.id}>{keywordLink(row.name)}</Box>
-                ))}
-              </Flex>
-            )}
-            {plotted.length > 0 && (
-              <Text as="p" size="1" color="gray" mt="4">
-                분모에 중립과 혼합을 포함합니다. {unitNote(source)}
+      {(plotted.length > 0 || waiting.length > 0) && (
+        <ReportSection
+          card
+          title="키워드별 긍정·부정 비교"
+          description="보고서 기간 전체의 누적 분류입니다."
+        >
+          {highlights.length > 0 && (
+            <div className="ds-briefing-highlights">
+              {highlights.map(({ row, result }) => (
+                <div key={row.id}>
+                  {keywordLink(row.name)}
+                  <Text as="p" size="3" weight="bold">
+                    {leadValue(result)}
+                  </Text>
+                </div>
+              ))}
+            </div>
+          )}
+          {plotted.length ? (
+            <ShareComparison
+              label="키워드별 긍정·부정 비교"
+              showValues={false}
+              rows={plotted.map(({ row, result }) => ({
+                id: row.id,
+                name: row.name,
+                classified: result.classified,
+                negative: result.negative,
+                positive: result.positive,
+                href: combinedKeywordHref(row.name, day, source),
+                note: result.leaders.some(({ label }) => label === 'neutral' || label === 'mixed')
+                  ? `${result.leaders.map(({ label }) => labels[label]).join('·')} ${result.leaders.length > 1 ? '동률' : '최다'}`
+                  : undefined,
+              }))}
+            />
+          ) : (
+            <figure className="ds-analysis-chart" aria-label="키워드별 긍정·부정 비교">
+              <Empty>선택한 기간에 분류를 마친 반응이 없습니다.</Empty>
+            </figure>
+          )}
+          {waiting.length > 0 && (
+            <Flex align="center" gap="2" wrap="wrap" mt="4">
+              <Text size="1" color="gray">
+                분류 완료 0건
               </Text>
-            )}
-          </ReportSection>
-        )}
-        {!source && (
-          <ReportSection card title="카톡·포커고수의 부정 비율 차이">
-            <SourceGapPlot label="카톡·포커고수의 부정 비율 차이" rows={gaps} showValues={false} />
-            {!data.pokergosu.available && (
-              <Text as="p" size="2" color="gray" mt="3">
-                포커고수 데이터 조회 불가
-              </Text>
-            )}
-          </ReportSection>
-        )}
-      </div>
+              {waiting.map(({ row }) => (
+                <Box key={row.id}>{keywordLink(row.name)}</Box>
+              ))}
+            </Flex>
+          )}
+          {plotted.length > 0 && (
+            <Text as="p" size="1" color="gray" mt="4">
+              분모에 중립과 혼합을 포함합니다. {unitNote(source)}
+            </Text>
+          )}
+        </ReportSection>
+      )}
       <EmergingCard insights={data.insights} />
-      <RepresentativesCard insights={data.insights} day={day} source={source} />
       <KeywordMentionsSection data={data} source={source} />
-      <ReportSection card title="키워드별 주간 언급량">
-        <WeeklyScope data={data} source={source} />
-        <WeeklyHeatmap
-          label="키워드별 주간 언급량"
-          weeks={data.weekly.weeks}
-          rows={data.weekly.rows.map(({ id, name, values }) => ({
-            id,
-            name,
-            values: values.map((value) => value?.mentions ?? null),
-          }))}
-        />
-        <Text as="p" size="1" color="gray" mt="3">
-          단위 건. {unitNote(source)} 판단 제외 건은 뺐습니다. ‘–’는 이 키워드의 날짜가 확인된
-          기록이 없는 주입니다.
-        </Text>
-      </ReportSection>
+      <RepresentativesCard insights={data.insights} day={day} source={source} />
+      {!source && (
+        <ReportSection card title="카톡·포커고수의 부정 비율 차이">
+          <SourceGapPlot label="카톡·포커고수의 부정 비율 차이" rows={gaps} showValues={false} />
+          {!data.pokergosu.available && (
+            <Text as="p" size="2" color="gray" mt="3">
+              포커고수 데이터 조회 불가
+            </Text>
+          )}
+        </ReportSection>
+      )}
     </ReportSheet>
   );
 }

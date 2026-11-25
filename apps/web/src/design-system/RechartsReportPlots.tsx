@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { type ChartSelection, chartNumber, chartPercent, useChartSize } from './chart-interaction';
 import { Button, TextLink } from './primitives';
+import { weeklyStack } from './weekly-stack';
 
 export type ComparisonPoint = {
   id: string;
@@ -39,6 +40,10 @@ type WeeklyDatum = {
   classified: number | null;
   positive: number | null;
   negative: number | null;
+  /** Stacked variant only: every mention, then the parts that are neither positive nor negative. */
+  mentions?: number | null;
+  other?: number | null;
+  unreviewed?: number | null;
 };
 
 export const chartColor = (tone: string) => `var(--mention-chart-${tone})`;
@@ -206,7 +211,7 @@ export function SharePlot({
         className="ds-chart-targets ds-share-rows"
         style={{ inset: `0 0 ${bottom}px`, gridAutoRows: `${rowHeight}px` }}
       >
-        {rows.map(({ id, name, classified, href }) => (
+        {rows.map(({ id, name, classified, negative, positive, href }) => (
           <div className="ds-share-row" key={id}>
             <div className="ds-chart-row-heading">
               {href ? (
@@ -217,6 +222,8 @@ export function SharePlot({
                 <span className="ds-chart-row-name">{name}</span>
               )}
               <span className="ds-chart-row-metrics">
+                <span data-tone="negative">부정 {chartNumber.format(negative)}건</span>
+                <span data-tone="positive">긍정 {chartNumber.format(positive)}건</span>
                 <span>분류 {chartNumber.format(classified)}건</span>
               </span>
             </div>
@@ -285,7 +292,7 @@ export function WeeklyChart({
   optionLabels,
 }: {
   data: WeeklyDatum[];
-  variant: 'share' | 'volume';
+  variant: 'share' | 'volume' | 'stacked';
   selection: ChartSelection;
   optionLabels: string[];
 }) {
@@ -321,7 +328,17 @@ export function WeeklyChart({
       width={axisLeft}
       tickMargin={5}
       domain={
-        isShare ? [0, 100] : [0, Math.max(4, ...data.map(({ classified }) => classified ?? 0))]
+        isShare
+          ? [0, 100]
+          : [
+              0,
+              Math.max(
+                4,
+                ...data.map(({ classified, mentions }) =>
+                  variant === 'stacked' ? (mentions ?? 0) : (classified ?? 0),
+                ),
+              ),
+            ]
       }
       ticks={isShare ? [0, 25, 50, 75, 100] : undefined}
       tickCount={5}
@@ -360,6 +377,26 @@ export function WeeklyChart({
               {...motion}
             />
           </LineChart>
+        ) : variant === 'stacked' ? (
+          <BarChart key={motionKey} {...chartProps}>
+            {axes}
+            {weeklyStack.map(({ key, tone }, index) => (
+              <Bar
+                key={key}
+                id={`${chartId}-${key}`}
+                dataKey={key}
+                stackId="mentions"
+                barSize={Math.min(32, bandWidth * 0.7)}
+                fill={chartColor(tone)}
+                radius={index === weeklyStack.length - 1 ? [3, 3, 0, 0] : 0}
+                {...motion}
+              >
+                {index === weeklyStack.length - 1 && (
+                  <LabelList dataKey="mentions" content={volumeLabel} />
+                )}
+              </Bar>
+            ))}
+          </BarChart>
         ) : (
           <BarChart key={motionKey} {...chartProps}>
             {axes}
