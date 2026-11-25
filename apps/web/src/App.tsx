@@ -62,11 +62,11 @@ const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string
     Icon: BarChart3,
     links: [
       ['/', '종합 여론'],
-      ['/trending', '화제 브리핑'],
       ['/kakao', '카톡 여론'],
       ['/pokergosu', '포커고수 여론'],
       ['/trends', '동향 분석'],
-      ['/briefing', '일일 브리핑'],
+      ['/trending', '화제 브리핑'],
+      // 일일 브리핑 (/briefing) is hidden from the menu for now; the page itself still opens.
     ],
   },
   {
