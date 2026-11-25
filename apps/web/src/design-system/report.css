@@ -1400,16 +1400,3 @@
     gap: var(--mention-space-3);
   }
 }
-
-.ds-briefing-tip-link {
-  display: block;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-  cursor: pointer;
-}

@@ -314,7 +314,7 @@ function ColumnChange({
   );
 }
 
-/** One stance's two bars. Hover explains them; clicking the bars or the tooltip opens last week's records. */
+/** One stance's two bars. Hover explains them; clicking the bars opens last week's records. */
 function StanceColumns({
   keyword,
   stance,
@@ -335,13 +335,7 @@ function StanceColumns({
   const name = stances.find(({ key }) => key === stance)?.name ?? '';
   const href = evidenceHref(keyword, stance, week, origin, source);
   return (
-    <Tooltip
-      content={
-        <Link className="ds-briefing-tip-link" to={href}>
-          {tip}
-        </Link>
-      }
-    >
+    <Tooltip content={tip}>
       <Link
         className="ds-briefing-column-group"
         data-stance={stance}
