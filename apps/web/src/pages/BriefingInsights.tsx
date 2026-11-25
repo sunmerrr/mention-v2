@@ -264,8 +264,23 @@ function StanceTip({
   );
 }
 
-/** Moves smaller than this read as flat, so they get no ▲/▼. */
+/** Moves smaller than this read as flat, so they get no ▲/▼ or color. */
 const trendMinimum = 0.03;
+/** Bars at least this tall carry their percent inside; shorter ones show it on top. */
+const insideMinimum = 0.1;
+
+/** The percentage-point move printed above last week's bar, colored by whether it is good news. */
+function ColumnChange({ stance, from, to }: { stance: Metric; from: number; to: number }) {
+  const points = Math.round((to - from) * 100);
+  if (Math.abs(to - from) < trendMinimum)
+    return <span className="ds-briefing-column-change">{shareDelta(from, to)}</span>;
+  return (
+    <span className="ds-briefing-column-change" data-signal={signalOf(stance, from, to)}>
+      {points > 0 ? '▲' : '▼'}
+      {Math.abs(points)}%p
+    </span>
+  );
+}
 
 function KeywordColumnsChart({
   keywords,
@@ -329,23 +344,20 @@ function KeywordColumnsChart({
                             aria-label={`${name} ${stance} ${label} ${percent(share)}`}
                           >
                             <span className="ds-briefing-column-track">
-                              <span className="ds-briefing-column-value">
-                                {percent(share)}
-                                {week === 'current' &&
-                                  Math.abs(to[key] - from[key]) >= trendMinimum && (
-                                    <span
-                                      className="ds-briefing-column-trend"
-                                      data-signal={signalOf(key, from[key], to[key])}
-                                      aria-hidden="true"
-                                    >
-                                      {to[key] > from[key] ? '▲' : '▼'}
-                                    </span>
-                                  )}
-                              </span>
+                              {week === 'current' && (
+                                <ColumnChange stance={key} from={from[key]} to={to[key]} />
+                              )}
+                              {share < insideMinimum && (
+                                <span className="ds-briefing-column-value">{percent(share)}</span>
+                              )}
                               <span
                                 className="ds-briefing-column-fill"
                                 style={{ blockSize: `${Math.max(share, 0.01) * 100}%` }}
-                              />
+                              >
+                                {share >= insideMinimum && (
+                                  <span className="ds-briefing-column-value">{percent(share)}</span>
+                                )}
+                              </span>
                             </span>
                           </div>
                         ))}

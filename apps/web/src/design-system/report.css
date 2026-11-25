@@ -1132,17 +1132,29 @@
   gap: 2px;
   inline-size: 100%;
 }
-.ds-briefing-column-trend {
-  margin-inline-start: 1px;
-  font-size: 9px;
+.ds-briefing-column-change {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--gray-10);
+  white-space: nowrap;
 }
-.ds-briefing-column-trend[data-signal="bad"] {
+.ds-briefing-column-change[data-signal="bad"] {
   color: var(--mention-chart-negative-text);
 }
-.ds-briefing-column-trend[data-signal="good"] {
+.ds-briefing-column-change[data-signal="good"] {
   color: var(--mention-chart-positive-text);
 }
+.ds-briefing-column-fill > .ds-briefing-column-value {
+  padding-block-start: 3px;
+  color: var(--gray-12);
+}
+.ds-briefing-column[data-week="current"] .ds-briefing-column-fill > .ds-briefing-column-value {
+  color: white;
+}
 .ds-briefing-column-fill {
+  display: flex;
+  justify-content: center;
   flex: none;
   inline-size: 100%;
   border-radius: 3px 3px 0 0;
@@ -1355,7 +1367,7 @@
 @media (max-width: 720px) {
   /* Narrow bars need the room for a percent and its trend arrow side by side. */
   .ds-briefing-chart-groups {
-    grid-auto-columns: minmax(11rem, 1fr);
+    grid-auto-columns: minmax(12rem, 1fr);
   }
   .ds-briefing-arrow-row {
     grid-template-columns: minmax(0, 1fr) auto;
