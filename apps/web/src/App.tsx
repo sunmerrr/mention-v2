@@ -30,6 +30,7 @@ const imports = {
   conversations: () => import('./pages/Conversations'),
   reviews: () => import('./pages/Reviews'),
   detail: () => import('./pages/Detail'),
+  evidence: () => import('./pages/Evidence'),
   workspace: () => import('./pages/Workspace'),
 };
 const DesignSystemCatalog = lazy(imports.designSystem),
@@ -39,6 +40,7 @@ const DesignSystemCatalog = lazy(imports.designSystem),
   Conversations = lazy(imports.conversations),
   Reviews = lazy(imports.reviews),
   Detail = lazy(imports.detail),
+  Evidence = lazy(imports.evidence),
   Workspace = lazy(imports.workspace);
 export async function preloadRoute(path: string) {
   if (isCombinedPath(path)) await imports.opinionBriefing();
@@ -54,6 +56,7 @@ export async function preloadRoute(path: string) {
   else if (routeFeature(path)) await imports.workspace();
   else if (path.startsWith('/conversations/')) await imports.detail();
   else if (path === '/reviews') await imports.reviews();
+  else if (path === '/evidence') await imports.evidence();
   else if (path === '/conversations') await imports.conversations();
 }
 const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string][] }[] = [
@@ -262,6 +265,7 @@ function WorkspaceApp() {
                 <Route path="/kakao/keywords/:target" element={<OpinionBriefing />} />
                 <Route path="/pokergosu/keywords/:target" element={<OpinionBriefing />} />
                 <Route path="/trending" element={<TopicBriefing />} />
+                <Route path="/evidence" element={<Evidence />} />
                 <Route path="/conversations" element={<Conversations />} />
                 <Route path="/conversations/:id" element={<Detail />} />
                 <Route path="/pokergosu" element={<OpinionBriefing />} />

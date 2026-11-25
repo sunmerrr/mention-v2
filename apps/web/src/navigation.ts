@@ -32,6 +32,7 @@ export function selectedMenu(pathname: string, search: string) {
   }
   const workflow =
     pathname === '/reviews' ||
+    pathname === '/evidence' ||
     pathname === '/episode' ||
     pathname === '/conversations' ||
     pathname.startsWith('/conversations/');

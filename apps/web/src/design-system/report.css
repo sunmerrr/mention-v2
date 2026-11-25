@@ -1413,13 +1413,3 @@
   text-decoration: none;
   cursor: pointer;
 }
-.ds-briefing-evidence {
-  display: grid;
-  gap: var(--mention-space-2);
-  min-inline-size: 12rem;
-}
-.ds-briefing-evidence a {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}

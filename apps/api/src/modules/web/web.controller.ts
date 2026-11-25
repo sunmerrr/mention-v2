@@ -18,6 +18,7 @@ const pages = new Set([
   '/pokergosu',
   '/posts',
   '/conversations',
+  '/evidence',
   '/reviews',
   '/keywords',
   '/rooms',

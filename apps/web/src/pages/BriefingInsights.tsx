@@ -5,10 +5,10 @@ import type {
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
 import { ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type BriefingSource, combinedKeywordHref } from '../combined-query';
-import { Badge, Popover, ReportSection, Text, TextLink, Tooltip } from '../design-system';
+import { Badge, ReportSection, Text, TextLink, Tooltip } from '../design-system';
 import { relatedHref } from '../navigation';
 
 type Insights = CombinedPayload['insights'];
@@ -223,21 +223,22 @@ interface KeywordMix {
 type Stance = 'negative' | 'positive';
 type Week = { start: string; through: string };
 
-/** The source's own list, filtered to one keyword, one stance and last week. */
+/** The evidence page for one keyword, stance and week, opened on the given source's tab. */
 function evidenceHref(
-  kind: keyof typeof sourceLabels,
   target: string,
   stance: Stance,
   week: Week,
   origin: string,
+  source?: keyof typeof sourceLabels,
 ) {
   const filters = new URLSearchParams({
     target,
     label: stance,
     from: week.start,
     through: week.through,
+    ...(source ? { source } : {}),
   });
-  return relatedHref(`${kind === 'kakao' ? '/conversations' : '/posts'}?${filters}`, origin);
+  return relatedHref(`/evidence?${filters}`, origin);
 }
 
 const stances = [
@@ -313,14 +314,10 @@ function ColumnChange({
   );
 }
 
-/**
- * One stance's two bars. Hover explains them; a click opens last week's records behind them:
- * the source's own list on a source report, or a choice of both sources on the combined report.
- */
+/** One stance's two bars. Hover explains them; clicking the bars or the tooltip opens last week's records. */
 function StanceColumns({
   keyword,
   stance,
-  sources,
   week,
   origin,
   source,
@@ -329,7 +326,6 @@ function StanceColumns({
 }: {
   keyword: string;
   stance: Stance;
-  sources: KeywordMix['sources'];
   week: Week;
   origin: string;
   source?: BriefingSource;
@@ -337,81 +333,24 @@ function StanceColumns({
   children: ReactNode;
 }) {
   const name = stances.find(({ key }) => key === stance)?.name ?? '';
-  const label = `${keyword} 지난주 ${name} 의견 보기`;
-  const [tipOpen, setTipOpen] = useState(false);
-  const [chooserOpen, setChooserOpen] = useState(false);
-  // The tooltip itself is clickable: straight to the source's list, or to the source chooser.
-  if (source) {
-    const href = evidenceHref(source, keyword, stance, week, origin);
-    return (
-      <Tooltip
-        content={
-          <Link className="ds-briefing-tip-link" to={href}>
-            {tip}
-          </Link>
-        }
-      >
-        <Link
-          className="ds-briefing-column-group"
-          data-stance={stance}
-          aria-label={label}
-          to={href}
-        >
-          {children}
-        </Link>
-      </Tooltip>
-    );
-  }
+  const href = evidenceHref(keyword, stance, week, origin, source);
   return (
-    <Popover.Root open={chooserOpen} onOpenChange={setChooserOpen}>
-      <Tooltip
-        open={tipOpen && !chooserOpen}
-        onOpenChange={setTipOpen}
-        content={
-          <button
-            type="button"
-            className="ds-briefing-tip-link"
-            onClick={() => {
-              setTipOpen(false);
-              setChooserOpen(true);
-            }}
-          >
-            {tip}
-          </button>
-        }
+    <Tooltip
+      content={
+        <Link className="ds-briefing-tip-link" to={href}>
+          {tip}
+        </Link>
+      }
+    >
+      <Link
+        className="ds-briefing-column-group"
+        data-stance={stance}
+        aria-label={`${keyword} 지난주 ${name} 의견 보기`}
+        to={href}
       >
-        <Popover.Trigger>
-          <button
-            type="button"
-            className="ds-briefing-column-group"
-            data-stance={stance}
-            aria-label={label}
-          >
-            {children}
-          </button>
-        </Popover.Trigger>
-      </Tooltip>
-      <Popover.Content size="1" className="ds-briefing-evidence">
-        <b>
-          {keyword} 지난주 {name} 의견
-        </b>
-        {(['kakao', 'pokergosu'] as const).map((kind) => {
-          const records = sources?.[kind]?.[stance] ?? 0;
-          return records > 0 ? (
-            <TextLink key={kind} asChild size="2">
-              <Link to={evidenceHref(kind, keyword, stance, week, origin)}>
-                {sourceLabels[kind]} {count(records)}건 보기
-                <ArrowUpRight size={13} aria-hidden="true" />
-              </Link>
-            </TextLink>
-          ) : (
-            <Text key={kind} size="2" color="gray">
-              {sourceLabels[kind]} 0건
-            </Text>
-          );
-        })}
-      </Popover.Content>
-    </Popover.Root>
+        {children}
+      </Link>
+    </Tooltip>
   );
 }
 
@@ -440,7 +379,7 @@ function KeywordColumnsChart({
       </div>
       <div className="ds-briefing-chart-scroll">
         <div className="ds-briefing-chart-groups">
-          {keywords.map(({ name, from, to, sources }) => (
+          {keywords.map(({ name, from, to }) => (
             <div key={name} className="ds-briefing-chart-group">
               <div className="ds-briefing-chart-plot">
                 {stances.map((stanceItem) => {
@@ -451,7 +390,6 @@ function KeywordColumnsChart({
                       key={key}
                       keyword={name}
                       stance={key}
-                      sources={sources}
                       week={week}
                       origin={origin}
                       source={source}
