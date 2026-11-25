@@ -281,14 +281,14 @@
 .ds-keyword-mentions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "ranking" "cloud";
+  grid-template-areas: "ranking" "more" "cloud";
   align-items: start;
   gap: var(--mention-space-4);
 }
 @media (min-width: 900px) {
   .ds-keyword-mentions {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-areas: "cloud ranking";
+    grid-template-areas: "cloud ranking" "cloud more";
   }
 }
 .ds-keyword-cloud {
@@ -301,6 +301,10 @@
 }
 .ds-keyword-mention-table {
   grid-area: ranking;
+}
+.ds-keyword-mention-more {
+  grid-area: more;
+  justify-self: start;
 }
 .ds-keyword-cloud svg {
   display: block;

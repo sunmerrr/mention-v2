@@ -22,6 +22,9 @@ type KeywordMentionRow = {
 const sourceLabels = { kakao: '카톡', pokergosu: '포커고수' } as const;
 const sourceKeys = ['kakao', 'pokergosu'] as const;
 
+/** Rows shown before the ranking folds; about the height of the word cloud beside it. */
+const foldedRows = 10;
+
 export function KeywordMentionRanking({
   rows,
   relatedRows = [],
@@ -37,6 +40,7 @@ export function KeywordMentionRanking({
   sourceHref?: (row: KeywordMentionRow, source: keyof typeof sourceLabels) => string;
 }) {
   const hasRelated = relatedRows.length > 0;
+  const [expanded, setExpanded] = useState(false);
   if (!rows.length && !hasRelated)
     return (
       <Text as="p" size="2" color="gray">
@@ -53,6 +57,8 @@ export function KeywordMentionRanking({
     ...relatedRows.map((row) => ({ ...row, href: undefined, related: true })),
   ];
   if (hasRelated) linkedRows.sort((a, b) => b.total - a.total);
+  const hidden = Math.max(0, linkedRows.length - foldedRows);
+  const shownRows = expanded ? linkedRows : linkedRows.slice(0, foldedRows);
   return (
     <div className="ds-keyword-mentions">
       <Table.Root size="1" className="ds-keyword-mention-table">
@@ -76,7 +82,7 @@ export function KeywordMentionRanking({
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {linkedRows.map((row) => {
+          {shownRows.map((row) => {
             const { name, variants, total, href, related } = row;
             return (
               <Table.Row key={name}>
@@ -130,6 +136,18 @@ export function KeywordMentionRanking({
           })}
         </Table.Body>
       </Table.Root>
+      {hidden > 0 && (
+        <Button
+          variant="ghost"
+          color="gray"
+          size="1"
+          className="ds-keyword-mention-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          {expanded ? `${foldedRows}위까지만 보기` : `${foldedRows + 1}위부터 ${hidden}개 더 보기`}
+        </Button>
+      )}
       <KeywordWordCloud rows={linkedRows} />
     </div>
   );
