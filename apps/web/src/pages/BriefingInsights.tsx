@@ -257,7 +257,7 @@ function StanceTip({
       )}
       {reason && (
         <span className="ds-briefing-tip-reason">
-          <b>지난주 부정 의견</b> {reason}
+          <b>지난주 {stance.name} 의견</b> {reason}
         </span>
       )}
     </span>
@@ -317,10 +317,7 @@ function KeywordColumnsChart({
               <div className="ds-briefing-chart-plot">
                 {stances.map((stanceItem) => {
                   const { key, name: stance } = stanceItem;
-                  const reason =
-                    key === 'negative'
-                      ? reasons.find((row) => row.target === name)?.negative[0]?.summary
-                      : undefined;
+                  const reason = reasons.find((row) => row.target === name)?.[key][0]?.summary;
                   return (
                     <Tooltip
                       key={key}
