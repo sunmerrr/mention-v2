@@ -276,8 +276,8 @@ function ColumnChange({ stance, from, to }: { stance: Metric; from: number; to: 
     return <span className="ds-briefing-column-change">{shareDelta(from, to)}</span>;
   return (
     <span className="ds-briefing-column-change" data-signal={signalOf(stance, from, to)}>
-      {points > 0 ? '▲' : '▼'}
       {Math.abs(points)}%p
+      {points > 0 ? '▲' : '▼'}
     </span>
   );
 }
