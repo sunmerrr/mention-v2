@@ -2,6 +2,7 @@ import type { RecordData, WorkspaceAction } from '@app/shared/monitoring/applica
 import { useQueryClient } from '@tanstack/react-query';
 import { isValidElement, type ReactNode, useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { pageFormId, usePageSave } from '../../components/PageSave';
 import {
   Badge,
@@ -163,8 +164,16 @@ export function Choice({
     </Box>
   );
 }
-export function useAction() {
+/** `toast` reports the outcome as a corner toast instead of an inline notice. */
+export function useAction({ toast: asToast = false }: { toast?: boolean } = {}) {
   const client = useQueryClient();
+  function report(message: string, failed: boolean) {
+    if (!asToast) {
+      setError(failed);
+      setNotice(message);
+    } else if (failed) toast.error(message);
+    else toast.success(message);
+  }
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
     [error, setError] = useState(false);
@@ -178,8 +187,7 @@ export function useAction() {
       const uncertain =
         typeof result.state === 'string' &&
         (result.state.startsWith('unknown') || result.state.startsWith('sending'));
-      setError(uncertain);
-      setNotice(
+      report(
         text(result.message) ||
           (uncertain
             ? '결과가 아직 확인되지 않았습니다. 새 요청으로 반복하지 마세요.'
@@ -188,12 +196,12 @@ export function useAction() {
               : action === 'keyword-check'
                 ? '규칙 확인을 마쳤습니다.'
                 : '처리했습니다.'),
+        uncertain,
       );
       void client.invalidateQueries();
       return result;
     } catch (e) {
-      setError(true);
-      setNotice(e instanceof Error ? e.message : '요청에 실패했습니다.');
+      report(e instanceof Error ? e.message : '요청에 실패했습니다.', true);
     } finally {
       setBusy(false);
     }

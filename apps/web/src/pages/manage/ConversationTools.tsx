@@ -127,7 +127,7 @@ export function Relevance({
   conversation?: boolean;
   onReview?: (ids: unknown[]) => void;
 }) {
-  const state = useAction(),
+  const state = useAction({ toast: true }),
     [undo, setUndo] = useState<unknown[]>([]);
   return (
     <Box mt="3">

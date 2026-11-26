@@ -3,6 +3,7 @@ import { BarChart3, ChevronDown, MessagesSquare, RefreshCw, Settings2 } from 'lu
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import { isCombinedPath } from './combined-query';
 import { GlobalRenderFailure, PageRenderFailure } from './components/RenderFailure';
 import { Pending } from './components/ui';
@@ -305,6 +306,7 @@ function WorkspaceApp() {
           </ErrorBoundary>
         </main>
       </div>
+      <Toaster position="bottom-right" duration={3000} visibleToasts={5} expand richColors />
     </DesignSystemProvider>
   );
 }
