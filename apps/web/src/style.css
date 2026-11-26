@@ -881,7 +881,12 @@ mark {
     border-radius: 8px;
     background: rgb(255 255 255 / 0.95);
     box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+    /* Same width under every bubble: the floating box is sized by its buttons, not the bubble. */
+    inline-size: max-content;
     white-space: nowrap;
+  }
+  .kakao-review .rt-Flex {
+    flex-wrap: nowrap;
   }
   .kakao-row[data-own] .kakao-review {
     inset-inline: auto 0;
