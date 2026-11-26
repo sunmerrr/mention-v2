@@ -60,7 +60,11 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
         assertHandoffCoverage(proof, status.state.instance_id);
         await this.store.initialize(status.state.instance_id, config.KAKAO_START_CURSOR);
       } else if (existing.ownerInstance !== status.state.instance_id)
-        throw new Error('OWNER_INSTANCE_CHANGED');
+        await this.store.adoptOwner(
+          existing,
+          status.state.instance_id,
+          status.state.initial_cursor,
+        );
       this.running = this.poll(owner);
     } catch (error) {
       this.errors?.log('kakao_intake_startup_failed', error);
@@ -78,6 +82,11 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
         phase = 'owner_read';
         const reply = await owner.events(current.cursor, this.stop.signal);
         ownerConnected = reply.state.connected;
+        if (reply.state.connected && reply.state.instance_id !== current.ownerInstance) {
+          phase = 'postgres_commit';
+          await this.store.adoptOwner(current, reply.state.instance_id, reply.state.initial_cursor);
+          continue;
+        }
         phase = 'postgres_commit';
         await this.store.accept(current.cursor, reply);
       } catch (error) {
@@ -104,7 +113,6 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
             'INTAKE_CHECKPOINT_CONFLICT',
             'OWNER_CURSOR_REGRESSION',
             'INVALID_OWNER_CURSOR',
-            'OWNER_NOT_HEALTHY',
           ].includes(reason)
         ) {
           this.lifecycle.markDraining();

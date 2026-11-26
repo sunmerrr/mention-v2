@@ -228,3 +228,10 @@ common image build. Increase only this development VM to6GiB, preserving its
 PostgreSQL volume. Fix its lifecycle start path to resume an existing VM instead
 of attempting to create another instance. Production web/Kakao processes are
 outside this VM and are not restarted by that recovery.
+
+## Connection-server boundary — user decision 2026-11-25
+
+- After a Kakao re-login or connection-server restart, `owner-ingest` moves its
+  checkpoint to the new server's `initial_cursor` by itself (`IntakeStore.adoptOwner`)
+  and records an `owner_boundary` row in `intake_gaps`. A disconnected server is
+  waited out instead of draining ingest. Deployed as `live-20261125-ingest-boundary`.

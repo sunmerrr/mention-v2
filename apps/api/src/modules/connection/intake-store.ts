@@ -90,6 +90,45 @@ export class IntakeStore {
     if (current?.ownerInstance !== instance || current.cursor !== cursor)
       throw new Error('INTAKE_CHECKPOINT_ALREADY_EXISTS');
   }
+  /**
+   * Follow a restarted connection server (user decision 2026-11-25): move the
+   * checkpoint to its first event and record the boundary as a gap. The previous
+   * server's unread tail is not claimed as collected.
+   */
+  async adoptOwner(
+    previous: { ownerInstance: string; cursor: string },
+    instance: string,
+    initial: string,
+  ) {
+    if (cursorSequence(initial, instance) !== 0n) throw new Error('INVALID_OWNER_CURSOR');
+    await this.database.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(intakeOffsets)
+        .where(eq(intakeOffsets.consumer, this.consumer ?? ''))
+        .for('update');
+      if (
+        !current ||
+        current.ownerInstance !== previous.ownerInstance ||
+        current.cursor !== previous.cursor
+      )
+        throw new Error('INTAKE_CHECKPOINT_CONFLICT');
+      await tx
+        .insert(intakeGaps)
+        .values({
+          consumer: this.consumer ?? '',
+          ownerInstance: previous.ownerInstance,
+          cursor: previous.cursor,
+          reason: 'owner_boundary',
+        })
+        .onConflictDoNothing();
+      await tx
+        .update(intakeOffsets)
+        .set({ ownerInstance: instance, cursor: initial, updatedAt: new Date() })
+        .where(eq(intakeOffsets.consumer, this.consumer ?? ''));
+    });
+    return initial;
+  }
   async accept(expected: string, reply: OwnerReply) {
     if (!reply.state.connected || reply.state.stream_error) throw new Error('OWNER_NOT_HEALTHY');
     const result = reply.result as {
