@@ -864,6 +864,40 @@ mark {
 .kakao-review > * {
   margin-top: 0 !important;
 }
+/* Review buttons float under the hovered message so they neither crowd the room nor shift the
+   messages below when they appear. Touch screens, keyboard focus and a pending undo or notice
+   keep them shown. */
+@media (hover: hover) {
+  .kakao-body {
+    position: relative;
+  }
+  .kakao-review {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    z-index: 2;
+    display: none;
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 0.95);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+    white-space: nowrap;
+  }
+  .kakao-row[data-own] .kakao-review {
+    inset-inline: auto 0;
+  }
+  .kakao-row:hover .kakao-review,
+  .kakao-review:focus-within {
+    display: block;
+  }
+  .kakao-review:has(.rt-CalloutRoot, .rt-variant-soft) {
+    position: static;
+    display: block;
+    box-shadow: none;
+    background: rgb(255 255 255 / 0.6);
+    white-space: normal;
+  }
+}
 .kakao-review button {
   font-size: 11px;
   color: #3a4a5a;
