@@ -21,6 +21,16 @@ const image = (i: PokergosuRawThread['images'][number]): PokergosuImage => ({
   state: supportedPokergosuImage(i.url) ? 'not_cached' : 'unsupported',
 });
 
+/**
+ * The board's header line, e.g. `제목 조회 수 34추천 수 02026.11.24 14:35:13Numgi https://…`. The
+ * recommendation count runs straight into the year, so the stamp is found by its own shape.
+ */
+export function metadataByline(text: string) {
+  const found = /(\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2})(.{1,60}?) https?:\/\//.exec(text);
+  const author = found?.[2]?.trim();
+  return found?.[1] && author ? { publishedAt: found[1], author } : null;
+}
+
 /** Preserve the old public DTO contract; raw inbox retains every captured comment. */
 export function forumDetail(
   raw: PokergosuRawThread,
@@ -41,13 +51,15 @@ export function forumDetail(
     parentId: c.parent_id ?? null,
   }));
   const keywords = [...new Set([...own, ...comments.flatMap((c) => c.keywords)])].sort();
+  // Some captures leave the post's author and time empty; the header line still carries both.
+  const byline = raw.author && raw.published_at ? null : metadataByline(raw.metadata_text);
   return {
     post: {
       id: raw.id,
       url: raw.url,
       title: raw.title,
-      author: raw.author,
-      publishedAt: raw.published_at || null,
+      author: raw.author || byline?.author || '',
+      publishedAt: raw.published_at || byline?.publishedAt || null,
       checkedAt,
       excerpt: raw.body.slice(0, 240),
       keywords,

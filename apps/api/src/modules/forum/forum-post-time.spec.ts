@@ -31,3 +31,18 @@ describe('report cutoff', () => {
     expect(isThroughKey('2026-11-24')).toBe(false);
   });
 });
+
+describe('forum header byline', () => {
+  it('reads the stamp and author even when the recommendation count touches the year', async () => {
+    const { metadataByline } = await import('./forum-evidence.js');
+    expect(
+      metadataByline(
+        '피망이 망고따라하네 조회 수 34추천 수 02026.11.24 14:35:13Numgi https://www.pokergosu.com/free/1004868930BB0BB첨부(1)',
+      ),
+    ).toEqual({ publishedAt: '2026.11.24 14:35:13', author: 'Numgi' });
+    expect(
+      metadataByline('제목 조회 수 5추천 수 122026.11.24 14:30:13프로 백수 https://x/1'),
+    ).toEqual({ publishedAt: '2026.11.24 14:30:13', author: '프로 백수' });
+    expect(metadataByline('작성자 정보 없음')).toBeNull();
+  });
+});
