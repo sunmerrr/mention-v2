@@ -481,10 +481,11 @@ export class EvidenceRepository {
           409,
         );
       if (origin === 'ai') {
+        // AI may fill an unreviewed label or re-judge its own label after the context changed,
+        // never a label a person set.
         if (
           current.body.origin === 'human' ||
-          current.body.label !== 'unreviewed' ||
-          current.body.stale
+          (current.body.label !== 'unreviewed' && !current.body.stale)
         )
           throw new AppError(
             'HUMAN_REVIEW_EXISTS',

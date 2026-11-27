@@ -12,6 +12,8 @@ export interface ClassifierItem {
   expected: string;
   label: string;
   summary: string;
+  /** The context changed after an AI label; the AI judges it again. */
+  recheck?: boolean;
 }
 const opinionLabels = ['positive', 'negative', 'mixed'];
 
@@ -31,10 +33,11 @@ export class ClassifierRepository {
       source === 'kakao'
         ? await this.db.execute<Omit<ClassifierItem, 'source'>>(sql`
             select c.source_id id, k.target, k.body->>'expected' expected, k.label,
-              coalesce(k.body->>'summary','') summary
+              coalesce(k.body->>'summary','') summary, k.review_state = 'recheck' recheck
             from ${evidenceClassifications} k
             join ${evidenceConversations} c on c.pk = k.conversation_pk and c.active
-            where k.label = 'unreviewed' and k.review_state = 'unclassified'
+            where (k.label = 'unreviewed' and k.review_state = 'unclassified')
+              or (k.review_state = 'recheck' and coalesce(k.body->>'origin','') <> 'human')
             order by k.occurred_at desc limit ${limit}`)
         : await this.db.execute<Omit<ClassifierItem, 'source'>>(sql`
             select f.source_id id, e->>'target' target, e->>'expected' expected, e->>'label' label,

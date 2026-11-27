@@ -87,7 +87,7 @@ export class AiClassifier implements OnModuleInit {
           if ((this.failures.get(key) ?? 0) >= attemptLimit) continue;
           budget--;
           try {
-            if (item.label === 'unreviewed') await this.classify(item, policy);
+            if (item.label === 'unreviewed' || item.recheck) await this.classify(item, policy);
             else await this.annotate(item, policy);
             this.failures.delete(key);
           } catch (error) {
