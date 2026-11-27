@@ -19,6 +19,7 @@ import {
   reviewState,
   summarize,
 } from '@app/shared/monitoring/domain/model';
+import type { AspectCount } from '@app/shared/monitoring/domain/opinion-aspect';
 import { conversationRelatedKeywords } from '@app/shared/monitoring/domain/related-keywords';
 import { opinionLabels } from '@app/shared/monitoring/domain/source-opinions';
 import { isThroughKey, reportThrough } from '@app/shared/monitoring/domain/time';
@@ -202,6 +203,44 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
               }
             : undefined,
         };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+  /** Last week's positive and negative opinions by aspect and strength. */
+  async aspects(
+    week: { start: string; through: string },
+    targets: string[],
+  ): Promise<AspectCount[]> {
+    if (!targets.length) return [];
+    return this.db.transaction(
+      async (tx) => {
+        const { pk } = await this.active(tx);
+        const evaluation = sql`${conversations.body}->'evaluations'->${labels.target}`;
+        const rows = await tx
+          .select({
+            target: labels.target,
+            label: labels.label,
+            aspect: sql<string | null>`${evaluation}->>'aspect'`,
+            strength: sql<string | null>`${evaluation}->>'strength'`,
+            n: count(),
+          })
+          .from(labels)
+          .innerJoin(conversations, eq(conversations.pk, labels.conversationPk))
+          .where(
+            and(
+              eq(conversations.generationPk, pk),
+              between(conversations.day, week.start, week.through),
+              inArray(labels.target, targets),
+              inArray(labels.label, ['positive', 'negative']),
+              sql`not coalesce((${evaluation}->>'stale')::boolean, false)`,
+            ),
+          )
+          .groupBy(labels.target, labels.label, sql`3`, sql`4`);
+        return rows.map((row) => ({
+          ...row,
+          label: row.label === 'positive' ? 'positive' : 'negative',
+        })) as AspectCount[];
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );

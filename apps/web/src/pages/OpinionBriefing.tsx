@@ -33,6 +33,7 @@ import {
   WeeklyPlot,
 } from '../design-system';
 import {
+  AspectCard,
   EmergingCard,
   KeywordChangeCard,
   KeywordEmergingCard,
@@ -316,6 +317,7 @@ function KeywordDetail({ data, source }: { data: CombinedPayload; source?: Brief
           />
           <KeywordEmergingCard insights={data.insights} />
         </div>
+        <AspectCard insights={data.insights} target={row.name} />
         <KeywordMentionsSection data={data} source={source} />
         <KeywordReasonsCard insights={data.insights} target={row.name} source={source} />
         <div className="ds-keyword-overview">
@@ -431,6 +433,7 @@ function BriefingIndex({
       <WeekSummaryCard insights={data.insights} weekly={data.weekly} source={source} />
       <WeeklyTrendCard data={data} source={source} />
       <WeeklyChangesCard insights={data.insights} weekly={data.weekly} day={day} source={source} />
+      <AspectCard insights={data.insights} />
       {(plotted.length > 0 || waiting.length > 0) && (
         <ReportSection
           card

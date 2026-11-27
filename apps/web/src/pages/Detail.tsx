@@ -4,7 +4,14 @@ import { ArrowLeft, ChevronDown, ChevronUp, MessagesSquare } from 'lucide-react'
 import { Fragment, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
-import { EvaluationStatus, Failure, OriginBadge, Pending, time } from '../components/ui';
+import {
+  EvaluationStatus,
+  Failure,
+  OpinionNote,
+  OriginBadge,
+  Pending,
+  time,
+} from '../components/ui';
 import {
   Badge,
   Box,
@@ -276,9 +283,12 @@ export default function Detail() {
                         <OriginBadge origin={e.origin} />
                       )}
                     </Flex>
-                    <Text as="p" size="2" className="classification-summary">
-                      {e.summary || '아직 분류 메모가 없습니다.'}
-                    </Text>
+                    <div className="classification-summary">
+                      <Text as="p" size="2">
+                        {e.summary || '아직 분류 메모가 없습니다.'}
+                      </Text>
+                      <OpinionNote detail={classification ?? e} />
+                    </div>
                     <div className="classification-action">
                       {classification ? (
                         <ClassificationControl item={classification} />

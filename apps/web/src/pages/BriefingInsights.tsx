@@ -4,6 +4,7 @@ import type {
   RepresentativeOpinion,
 } from '@app/shared/monitoring/domain/briefing-insights';
 import { shareSampleMinimum } from '@app/shared/monitoring/domain/briefing-insights';
+import { opinionAspectNames } from '@app/shared/monitoring/domain/opinion-aspect';
 import { AlertTriangle, ArrowUpRight, Info, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -1079,6 +1080,96 @@ export function KeywordEmergingCard({ insights }: { insights: Insights }) {
       <Text as="p" size="1" color="gray" mt="3">
         {emergingNote}
       </Text>
+    </ReportSection>
+  );
+}
+
+type AspectTarget = Insights['aspects'][number];
+type AspectRowValue = AspectTarget['rows'][number];
+
+function AspectBar({ row, max }: { row: AspectRowValue; max: number }) {
+  const width = (n: number) => `${max ? (n / max) * 100 : 0}%`;
+  const part = (stance: Stance) => {
+    const value = row[stance];
+    const unknown = value.total - value.strong - value.light;
+    return (
+      <div className="ds-aspect-side" data-stance={stance}>
+        <span data-strength="strong" style={{ width: width(value.strong) }} />
+        <span data-strength="light" style={{ width: width(value.light + unknown) }} />
+      </div>
+    );
+  };
+  return (
+    <div className="ds-aspect-bar" aria-hidden="true">
+      {part('negative')}
+      {part('positive')}
+    </div>
+  );
+}
+
+function aspectCountText(label: string, side: AspectRowValue['positive']) {
+  if (!side.total) return null;
+  const detail = side.strong || side.light ? ` (뚜렷 ${side.strong} · 가벼운 ${side.light})` : '';
+  return `${label} ${side.total}건${detail}`;
+}
+
+/** What last week's positive and negative opinions were about, strong opinions darker. */
+export function AspectCard({ insights, target }: { insights: Insights; target?: string }) {
+  const pair = insights.comparison;
+  if (!pair) return null;
+  const targets = (insights.aspects ?? []).filter(
+    (item) => item.rows.length && (!target || item.target === target),
+  );
+  return (
+    <ReportSection
+      card
+      title="무엇에 대한 의견인가"
+      description={`지난주(${shortDay(pair.current.start)}~${shortDay(pair.current.through)}) 긍정·부정 의견을 의견 대상별로 나눴습니다. 진한 색은 뚜렷한 의견, 옅은 색은 가벼운 반응입니다.`}
+    >
+      {targets.length ? (
+        <div className="ds-aspects">
+          {targets.map((item) => {
+            const max = Math.max(
+              ...item.rows.map((row) => Math.max(row.negative.total, row.positive.total)),
+            );
+            return (
+              <section key={item.target} className="ds-aspect-target" aria-label={item.target}>
+                {!target && (
+                  <Text as="p" weight="bold" size="2">
+                    {item.target}
+                  </Text>
+                )}
+                <div className="ds-aspect-axis" aria-hidden="true">
+                  <span>← 부정</span>
+                  <span>긍정 →</span>
+                </div>
+                <ul>
+                  {item.rows.map((row) => (
+                    <li key={row.aspect ?? 'none'}>
+                      <span className="ds-aspect-name">
+                        {row.aspect ? opinionAspectNames[row.aspect] : '대상 미분석'}
+                      </span>
+                      <AspectBar row={row} max={max} />
+                      <span className="ds-aspect-counts">
+                        {[
+                          aspectCountText('부정', row.negative),
+                          aspectCountText('긍정', row.positive),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <Text size="2" color="gray">
+          지난주 긍정·부정 의견이 아직 없습니다.
+        </Text>
+      )}
     </ReportSection>
   );
 }

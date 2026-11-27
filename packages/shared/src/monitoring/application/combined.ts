@@ -15,6 +15,7 @@ import {
 import { forumKeywordIdentity } from '../domain/forum-topics.js';
 import { type MentionGroups, rankKeywordMentions } from '../domain/keyword-mentions.js';
 import type { Scope } from '../domain/model.js';
+import { type AspectCount, aspectBreakdown } from '../domain/opinion-aspect.js';
 import { rankRelatedKeywords } from '../domain/related-keywords.js';
 import {
   emptyOpinionCounts,
@@ -48,6 +49,15 @@ interface Ports {
   kakaoKeywords(scope: Scope, groups: MentionGroups, weeks: ReportingWeeks): Promise<KeywordReport>;
   forumKeywords(scope: Scope, weeks: ReportingWeeks): Promise<KeywordReport>;
   kakaoRepresentatives?(scope: Scope, targets: string[]): Promise<RepresentativeOpinion[]>;
+  /** Positive and negative opinions of one reporting week by aspect and strength. */
+  kakaoAspects?(
+    week: { start: string; through: string },
+    targets: string[],
+  ): Promise<AspectCount[]>;
+  forumAspects?(
+    week: { start: string; through: string },
+    targets: string[],
+  ): Promise<AspectCount[]>;
 }
 const emptySource: SourceOpinion = {
   available: false,
@@ -281,6 +291,15 @@ export class CombinedQueries {
           }
         : null;
     const reasons = [...kakaoReasons, ...pokergosuReasons];
+    const aspectWeek = pair?.currentWeek;
+    const [kakaoAspects, forumAspects] = aspectWeek
+      ? await Promise.all([
+          useKakao && this.ports.kakaoAspects ? this.ports.kakaoAspects(aspectWeek, names) : [],
+          useForum && forum.available && this.ports.forumAspects
+            ? this.ports.forumAspects(aspectWeek, names)
+            : [],
+        ])
+      : [[], []];
     return {
       scope,
       insights: {
@@ -290,6 +309,8 @@ export class CombinedQueries {
         representatives: pickRepresentatives(names, reasons),
         /** One reason per stance from the latest complete week, shown beside its changes. */
         weekReasons: pair ? weekRepresentatives(names, reasons, pair.currentWeek) : [],
+        /** What last complete week's positive and negative opinions were about. */
+        aspects: aspectWeek ? aspectBreakdown(names, [...kakaoAspects, ...forumAspects]) : [],
         emerging,
       },
       metadata: {

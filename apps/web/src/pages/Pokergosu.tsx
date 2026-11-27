@@ -18,7 +18,7 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
-import { Empty, Failure, Pending, Sentiment, time } from '../components/ui';
+import { Empty, Failure, OpinionNote, Pending, Sentiment, time } from '../components/ui';
 import {
   Badge,
   Box,
@@ -638,13 +638,21 @@ function PostDetail({ id }: { id: string }) {
               >
                 {data.evaluations.length ? (
                   data.evaluations.map((item) => (
-                    <Flex key={item.id} justify="between" align="center" gap="3" wrap="wrap" mb="3">
-                      <Text weight="medium">{item.target}</Text>
-                      <ClassificationControl
-                        item={item}
-                        endpoint={`/api/pokergosu/${id}/reviews`}
-                      />
-                    </Flex>
+                    <Box key={item.id} mb="3">
+                      <Flex justify="between" align="center" gap="3" wrap="wrap">
+                        <Text weight="medium">{item.target}</Text>
+                        <ClassificationControl
+                          item={item}
+                          endpoint={`/api/pokergosu/${id}/reviews`}
+                        />
+                      </Flex>
+                      {item.summary && (
+                        <Text as="p" size="2" mt="1">
+                          {item.summary}
+                        </Text>
+                      )}
+                      <OpinionNote detail={item} />
+                    </Box>
                   ))
                 ) : (
                   <Text size="2" color="gray">

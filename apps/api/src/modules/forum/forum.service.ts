@@ -33,6 +33,8 @@ export class ForumService {
       kakaoKeywords: (scope, groups, weeks) => projection.keywordReport(scope, groups, weeks),
       forumKeywords: (scope, weeks) => repository.keywordReport(scope, weeks),
       kakaoRepresentatives: (scope, targets) => projection.representatives(scope, targets),
+      kakaoAspects: (week, targets) => projection.aspects(week, targets),
+      forumAspects: (week, targets) => repository.aspects(week, targets),
     });
     this.topics = new TopicBriefingQueries({
       kakao: (from, through) => projection.topicActivity(from, through),

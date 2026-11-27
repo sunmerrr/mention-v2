@@ -1,4 +1,9 @@
 import type { Evaluation, Label, Origin } from '@app/shared/monitoring/domain/model';
+import {
+  type OpinionDetail,
+  opinionAspectNames,
+  opinionStrengthNames,
+} from '@app/shared/monitoring/domain/opinion-aspect';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
 import {
   Badge,
@@ -53,6 +58,36 @@ export function OriginBadge({ origin }: { origin: Origin | null }) {
       {origin === 'ai' ? 'AI 확정' : '사람 평가'}
     </Text>
   ) : null;
+}
+/** What the opinion is about, how strong it is, and why the label was chosen. */
+export function OpinionNote({ detail }: { detail: OpinionDetail }) {
+  if (!detail.aspect && !detail.strength && !detail.reason) return null;
+  return (
+    <div className="opinion-note">
+      {(detail.aspect || detail.strength) && (
+        <Flex gap="1" wrap="wrap">
+          {detail.aspect && (
+            <Badge size="1" variant="soft" color="indigo">
+              {opinionAspectNames[detail.aspect]}
+            </Badge>
+          )}
+          {detail.strength && (
+            <Badge size="1" variant="soft" color={detail.strength === 'strong' ? 'orange' : 'gray'}>
+              {opinionStrengthNames[detail.strength]}
+            </Badge>
+          )}
+        </Flex>
+      )}
+      {detail.reason && (
+        <details className="opinion-reason">
+          <summary>판단 근거</summary>
+          <Text as="p" size="1" color="gray">
+            {detail.reason}
+          </Text>
+        </details>
+      )}
+    </div>
+  );
 }
 export function Pending() {
   return (
