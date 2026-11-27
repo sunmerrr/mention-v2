@@ -392,6 +392,29 @@ describe('native intake on disposable PostgreSQL', () => {
       await c.pool.end();
     }
   });
+  it('follows a restarted connection server and records the boundary as a gap', async () => {
+    const before = await store.cursor();
+    if (!before) throw new Error('checkpoint expected');
+    await expect(
+      store.adoptOwner(
+        { ownerInstance: 'synthetic', cursor: 'synthetic:owner:1' },
+        'next',
+        'next:owner:0',
+      ),
+    ).rejects.toThrow('CONFLICT');
+    await expect(store.adoptOwner(before, 'next', 'next:owner:5')).rejects.toThrow('CURSOR');
+    await store.adoptOwner(before, 'next', 'next:owner:0');
+    expect(await store.cursor()).toMatchObject({ ownerInstance: 'next', cursor: 'next:owner:0' });
+    const c = createDatabase(config.DATABASE_URL ?? '');
+    try {
+      const gap = await c.pool.query(
+        "SELECT owner_instance, cursor FROM intake_gaps WHERE reason = 'owner_boundary'",
+      );
+      expect(gap.rows).toEqual([{ owner_instance: 'synthetic', cursor: before.cursor }]);
+    } finally {
+      await c.pool.end();
+    }
+  });
   it('normalizes durable input independently and resumes its checkpoint without duplicate room work', async () => {
     const evidence = new EvidenceRepository(),
       processor = new NativeNormalizer(evidence);
