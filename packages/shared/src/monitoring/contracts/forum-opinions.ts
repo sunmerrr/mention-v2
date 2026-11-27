@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { opinionDetailSchema } from '../domain/opinion-aspect';
 import type { Classification } from './api';
 export interface ForumEvaluation extends Classification {
   targetId: string;
@@ -11,5 +12,6 @@ export const forumCorrectionSchema = z.object({
   expected: z.string().regex(/^[a-f0-9]{64}$/),
   request_id: z.string().uuid(),
   origin: z.enum(['human', 'ai']).default('human'),
+  ...opinionDetailSchema,
 });
 export type ForumCorrection = z.infer<typeof forumCorrectionSchema>;

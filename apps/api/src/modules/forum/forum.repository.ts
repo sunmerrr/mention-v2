@@ -25,6 +25,10 @@ import { emergingWindow, windowOf } from '@app/shared/monitoring/domain/briefing
 import { forumKeywordIdentity } from '@app/shared/monitoring/domain/forum-topics';
 import { countKeywordRecord } from '@app/shared/monitoring/domain/keyword-mentions';
 import type { Scope } from '@app/shared/monitoring/domain/model';
+import {
+  type AspectCount,
+  correctedOpinionDetail,
+} from '@app/shared/monitoring/domain/opinion-aspect';
 import { countRelatedKeywordRecord } from '@app/shared/monitoring/domain/related-keywords';
 import {
   emptyOpinionCounts,
@@ -96,6 +100,28 @@ export class ForumRepository {
       })
       .from(forumPosts);
     return { mentions, checkedAt: latest?.checked ?? null, available: summary.available };
+  }
+  /** Last week's positive and negative opinions by aspect and strength, by posting day. */
+  async aspects(
+    week: { start: string; through: string },
+    targets: string[],
+  ): Promise<AspectCount[]> {
+    if (!targets.length) return [];
+    const names = sql.join(
+      targets.map((t) => sql`${t}`),
+      sql`,`,
+    );
+    const day = sql`replace(left(coalesce(${forumPosts.card}->>'publishedAt', ${forumPosts.detail}->'post'->>'publishedAt'), 10), '.', '-')`;
+    const { rows } = await this.db.execute<AspectCount & Record<string, unknown>>(sql`
+      select e->>'target' target, e->>'label' label, e->>'aspect' aspect, e->>'strength' strength,
+        count(*)::int n
+      from ${forumPosts},
+        jsonb_array_elements(coalesce(${forumPosts.evaluations}, ${forumPosts.detail}->'evaluations', '[]'::jsonb)) e
+      where ${day} between ${week.start} and ${week.through}
+        and e->>'label' in ('positive','negative') and e->>'target' in (${names})
+        and not coalesce((e->>'stale')::boolean, false)
+      group by 1, 2, 3, 4`);
+    return rows;
   }
   async keywordReport(scope: Scope, weeks: ReportingWeeks) {
     const mentions = new Map<string, number>();
@@ -246,8 +272,10 @@ export class ForumRepository {
         throw new AppError('HUMAN_REVIEW_EXISTS', '사람이 수정한 분류를 덮어쓸 수 없습니다.', 409);
       const at = new Date(),
         revision = row.revision + 1;
+      const { aspect: _aspect, strength: _strength, reason: _reason, ...base } = current;
       const next = {
-        ...current,
+        ...base,
+        ...correctedOpinionDetail(current, input),
         label: input.verdict,
         summary: input.summary,
         origin: input.origin,

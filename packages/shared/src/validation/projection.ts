@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { opinionDetailSchema } from '../monitoring/domain/opinion-aspect.js';
 
 const decision = z.enum(['positive', 'negative', 'neutral', 'mixed', 'uncertain', 'excluded']);
 const evaluation = z.object({
@@ -8,6 +9,7 @@ const evaluation = z.object({
   stale: z.boolean(),
   expected: z.string().optional(),
   previous: z.object({ label: decision, origin: z.enum(['ai', 'human']) }).optional(),
+  ...opinionDetailSchema,
 });
 const epoch = z
   .number()

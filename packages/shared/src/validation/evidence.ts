@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { opinionDetailSchema } from '../monitoring/domain/opinion-aspect.js';
 import { projectionDatasetSchema } from './projection.js';
 
 const label = z.enum([
@@ -21,6 +22,7 @@ export const classificationEvidenceSchema = z.object({
   expected: z.string().min(1).max(200),
   room: z.string(),
   at: z.number().int(),
+  ...opinionDetailSchema,
   history: z.array(
     z.object({
       at: z.string(),

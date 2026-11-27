@@ -25,6 +25,11 @@ const envSchema = z.object({
     .transform((value) => value === '1'),
   KAKAO_CONNECTION_SOCKET: z.string().min(1).default('/run/mention/connection/connection.sock'),
   KAKAO_COLLECTOR_TOKEN_FILE: z.string().startsWith('/').optional(),
+  // A file holding the Anthropic API key; without it the worker's AI classification stays off.
+  ANTHROPIC_API_KEY_FILE: z.string().startsWith('/').optional(),
+  AI_CLASSIFIER_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  // Records classified per one-minute round.
+  AI_CLASSIFIER_BATCH: z.coerce.number().int().min(1).max(50).default(8),
   KAKAO_OBSERVATION_SOCKET: z.string().startsWith('/').optional(),
   KAKAO_NATIVE_MEDIA_DIRECTORY: z.string().startsWith('/').optional(),
   KAKAO_EVENTS_ENABLED: z

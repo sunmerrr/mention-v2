@@ -9,6 +9,7 @@ import {
   type ListInput,
 } from '@app/shared/monitoring/contracts/api';
 import { koreanDay, reviewState } from '@app/shared/monitoring/domain/model';
+import { correctedOpinionDetail } from '@app/shared/monitoring/domain/opinion-aspect';
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -500,8 +501,11 @@ export class EvidenceRepository {
       }
       const at = new Date(),
         revision = row.revision + 1;
+      const { aspect: _aspect, strength: _strength, reason: _reason, ...base } = current.body;
+      const opinion = correctedOpinionDetail(current.body, input);
       const next: Classification = {
-        ...current.body,
+        ...base,
+        ...opinion,
         label: input.verdict,
         summary: input.summary,
         origin,
@@ -525,6 +529,7 @@ export class EvidenceRepository {
         origin: next.origin,
         stale: false,
         expected: next.expected,
+        ...opinion,
       };
       await tx
         .update(conversations)

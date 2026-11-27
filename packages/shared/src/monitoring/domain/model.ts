@@ -1,10 +1,11 @@
+import type { OpinionDetail } from './opinion-aspect';
 export const stances = ['positive', 'negative', 'neutral', 'mixed', 'uncertain'] as const;
 export type Stance = (typeof stances)[number];
 export const decisions = [...stances, 'excluded'] as const;
 export type Decision = (typeof decisions)[number];
 export type Label = Decision | 'unreviewed';
 export type Origin = 'ai' | 'human';
-export interface Evaluation {
+export interface Evaluation extends OpinionDetail {
   label: Label;
   summary: string;
   origin: Origin | null;

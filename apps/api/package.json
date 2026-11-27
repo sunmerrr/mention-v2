@@ -24,6 +24,7 @@
     "db:migrate:production": "node dist/src/db/migrate.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
     "@app/shared": "workspace:*",
     "@aws-sdk/client-ssm": "^3.1014.0",
     "@fastify/cookie": "^11.0.2",

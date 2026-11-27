@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Conversation, Label, Origin, Overview, Scope } from '../domain/model';
+import { type OpinionDetail, opinionDetailSchema } from '../domain/opinion-aspect';
 export const scopeSchema = z.object({
   day: z
     .string()
@@ -65,7 +66,7 @@ export interface Detail {
   source: 'legacy' | 'synthetic';
   episodes?: { id: string; title: string }[];
 }
-export interface Classification {
+export interface Classification extends OpinionDetail {
   id: string;
   conversationId: string;
   target: string;
@@ -92,6 +93,7 @@ export const correctionSchema = z.object({
   expected: z.string().min(1).max(200),
   request_id: z.string().uuid(),
   origin: z.enum(['ai', 'human']).optional(),
+  ...opinionDetailSchema,
   evidence: z
     .array(
       z.object({

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AssetsModule } from '../modules/assets/assets.module.js';
 import { NativePhotoWorker } from '../modules/assets/native-photo-worker.service.js';
+import { AiClassifier } from '../modules/classifier/ai-classifier.service.js';
+import { ClassifierRepository } from '../modules/classifier/classifier.repository.js';
 import { NativeContextPublisher } from '../modules/context/native-context-publisher.service.js';
 import { NativeNormalizer } from '../modules/context/native-normalizer.service.js';
 import { ForumModule } from '../modules/forum/forum.module.js';
@@ -23,6 +25,8 @@ import { SettingsModule } from '../modules/settings/settings.module.js';
     NativePhotoWorker,
     MessageTimelineWorker,
     ObservationBrokerWorker,
+    ClassifierRepository,
+    AiClassifier,
   ],
 })
 export class WorkerModule {}
