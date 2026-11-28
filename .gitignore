@@ -37,3 +37,11 @@ dist-web/
 
 # Native React SSR build output
 dist-server/
+
+# Local collector credentials and inactive extension build bundles
+/runtime/pokergosu/extension/connection.json
+/runtime/pokergosu/extension/assets/*
+!/runtime/pokergosu/extension/assets/options-BmijsCTt.js
+!/runtime/pokergosu/extension/assets/options-BhP5YQEd.css
+!/runtime/pokergosu/extension/assets/RechartsReportPlots-w3Pw2bwV.js
+!/runtime/pokergosu/extension/assets/SourceGapScatter-DzUkXSf8.js
