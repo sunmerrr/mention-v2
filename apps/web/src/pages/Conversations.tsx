@@ -1,7 +1,7 @@
 import type { Conversation, Evaluation } from '@app/shared/monitoring/domain/model';
 import { matchesReviewState } from '@app/shared/monitoring/domain/model';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUpRight, MessageSquareText } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, MessageSquareText, Search } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
 import { Filters } from '../components/Filters';
@@ -48,12 +48,17 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
     mention = params.get('mention') || '',
     status = params.get('status') || (label === 'unreviewed' ? 'pending' : ''),
     from = params.get('from') || '',
-    through = params.get('through') || '';
+    through = params.get('through') || '',
+    q = params.get('q') || '';
   const query = useInfiniteQuery(
-      conversationsQuery(scope, label === 'unreviewed' ? '' : label, status, mention, {
-        from,
-        through,
-      }),
+      conversationsQuery(
+        scope,
+        label === 'unreviewed' ? '' : label,
+        status,
+        mention,
+        { from, through },
+        q,
+      ),
     ),
     metadata = useQuery({ ...overviewQuery(scope), enabled: !embedded });
   const items = query.data?.pages.flatMap((p) => p.items) || [],
@@ -126,6 +131,31 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
             ))}
         </Select.Content>
       </Select.Root>
+      <form
+        key={q}
+        onSubmit={(event) => {
+          // Searches on Enter, not on every keystroke, to keep requests few.
+          event.preventDefault();
+          const value = String(new FormData(event.currentTarget).get('q') ?? '').trim(),
+            next = new URLSearchParams(params);
+          if (value) next.set('q', value);
+          else next.delete('q');
+          setParams(next, { replace: true });
+        }}
+      >
+        <TextField.Root
+          name="q"
+          type="search"
+          aria-label="대화 내용 검색"
+          placeholder="대화 내용 검색"
+          maxLength={100}
+          defaultValue={q}
+        >
+          <TextField.Slot>
+            <Search size={14} />
+          </TextField.Slot>
+        </TextField.Root>
+      </form>
       <Flex align="center" gap="1">
         <TextField.Root
           type="date"

@@ -96,6 +96,7 @@ export async function render(
     const listInput = listSchema.parse({
       ...scope,
       mention: requestUrl.searchParams.get('mention') || undefined,
+      q: requestUrl.searchParams.get('q') || undefined,
       label: requestUrl.pathname === '/conversations' ? conversationLabel : label,
       status: requestUrl.pathname === '/conversations' ? conversationStatus : '',
     });
@@ -110,7 +111,14 @@ export async function render(
             queryFn: () => queries.classifications(listInput),
           })
         : client.fetchInfiniteQuery({
-            ...conversationsQuery(scope, conversationLabel, conversationStatus, listInput.mention),
+            ...conversationsQuery(
+              scope,
+              conversationLabel,
+              conversationStatus,
+              listInput.mention,
+              undefined,
+              listInput.q,
+            ),
             queryFn: () => queries.conversations(listInput),
           }),
     ]);

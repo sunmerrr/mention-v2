@@ -9,6 +9,8 @@ export const monitoringScopeSchema = z.object({
 });
 export const monitoringListSchema = monitoringScopeSchema.extend({
   mention: z.string().trim().max(200).optional(),
+  /** Words to find in the conversation's messages. */
+  q: z.string().trim().max(100).optional(),
   label: z
     .enum(['', 'positive', 'negative', 'neutral', 'mixed', 'uncertain', 'unreviewed', 'excluded'])
     .default(''),

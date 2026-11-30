@@ -67,6 +67,7 @@ export const conversationsQuery = (
   status = '',
   mention = '',
   period: { from: string; through: string } = { from: '', through: '' },
+  q = '',
 ) => ({
   queryKey: [
     'conversations',
@@ -75,10 +76,11 @@ export const conversationsQuery = (
     status,
     ...(mention ? [mention] : []),
     ...(period.from || period.through ? [period] : []),
+    ...(q ? [{ q }] : []),
   ],
   queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
     api<Page<Conversation>>(
-      `/api/conversations?${params(scope, { label, status, ...(mention ? { mention } : {}), ...(period.from ? { from: period.from } : {}), ...(period.through ? { through: period.through } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
+      `/api/conversations?${params(scope, { label, status, ...(mention ? { mention } : {}), ...(q ? { q } : {}), ...(period.from ? { from: period.from } : {}), ...(period.through ? { through: period.through } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
     ),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (last: Page<Conversation>) => last.nextCursor || undefined,

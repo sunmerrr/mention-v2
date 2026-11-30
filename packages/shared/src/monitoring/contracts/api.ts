@@ -10,6 +10,8 @@ export const scopeSchema = z.object({
 });
 export const listSchema = scopeSchema.extend({
   mention: z.string().trim().max(200).optional(),
+  /** Words to find in the conversation's messages. */
+  q: z.string().trim().max(100).optional(),
   status: z.enum(['', 'pending', 'unclassified', 'recheck', 'classified', 'excluded']).optional(),
   label: z
     .enum(['', 'positive', 'negative', 'neutral', 'mixed', 'uncertain', 'unreviewed', 'excluded'])

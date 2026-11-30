@@ -28,7 +28,14 @@ import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nest
 import { init } from '@paralleldrive/cuid2';
 import { and, between, count, desc, eq, exists, gte, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { createDatabase } from '../../db/client.js';
-import { conversations, generations, labels, state, summaries } from '../../db/schema.js';
+import {
+  conversations,
+  evidenceConversations,
+  generations,
+  labels,
+  state,
+  summaries,
+} from '../../db/schema.js';
 import { config } from '../../shared/config/index.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { aggregate } from './aggregate.js';
@@ -449,6 +456,14 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
           conditions.push(sql`exists (
             select 1 from jsonb_object_keys(coalesce(${conversations.body}->'keywords', '{}'::jsonb)) as keyword(word)
             where regexp_replace(lower(normalize(keyword.word, NFKC)), '[[:space:]._\-]+', '', 'g') = ${mention}
+          )`);
+        }
+        if (input.q) {
+          // The list rows keep only a short preview, so the search reads the full saved messages.
+          conditions.push(sql`exists (
+            select 1 from ${evidenceConversations} e, jsonb_array_elements(e.detail->'messages') m(item)
+            where e.source_id = ${conversations.sourceId} and e.active
+              and position(lower(${input.q}) in lower(m.item->>'text')) > 0
           )`);
         }
         if (input.target || input.label || input.status) {

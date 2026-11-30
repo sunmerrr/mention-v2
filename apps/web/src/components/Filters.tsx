@@ -59,6 +59,7 @@ export function Filters({
         (children &&
           (search.get('status') ||
             search.get('label') ||
+            search.get('q') ||
             search.get('from') ||
             search.get('through')))) && (
         <Button variant="ghost" color="gray" onClick={() => setSearch({}, { replace: true })}>

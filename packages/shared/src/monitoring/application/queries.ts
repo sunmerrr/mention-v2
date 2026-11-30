@@ -14,6 +14,7 @@ export function cursorKey(input: ListInput): string {
         input.label,
         input.status || '',
         ...(input.mention ? [input.mention] : []),
+        ...(input.q ? ['q', input.q] : []),
         ...(input.from || input.through ? [input.from, input.through] : []),
       ]),
     )
