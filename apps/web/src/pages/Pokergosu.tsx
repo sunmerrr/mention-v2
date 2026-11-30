@@ -1,3 +1,4 @@
+import { sharedPolicy } from '@app/shared/monitoring/contracts/keyword-policy';
 import type {
   PokergosuComment,
   PokergosuImage,
@@ -43,6 +44,7 @@ import {
   pokergosuSummaryQuery,
 } from '../pokergosu-query';
 import { api } from '../queries';
+import { workspaceQuery } from '../workspace-query';
 
 function CapturedImage({ image, postId }: { image: PokergosuImage; postId: string }) {
   const client = useQueryClient();
@@ -246,11 +248,12 @@ const stanceNames = {
 } as const;
 function PostFilters({
   search,
-  terms,
+  groups,
   onChange,
 }: {
   search: string;
-  terms: string[];
+  /** Keyword group names (대분류) from the shared keyword policy. */
+  groups: string[];
   onChange: (params: URLSearchParams) => void;
 }) {
   const filters = pokergosuFilters(search);
@@ -284,23 +287,39 @@ function PostFilters({
             placeholder="검색어를 입력하세요"
           />
         </Field>
-        <Field id="pg-keyword" label="일치한 관심 키워드">
+        <Field id="pg-target" label="분석 대상">
           <Select.Root
-            name="keyword"
-            value={keyword || 'all'}
-            onValueChange={(value) => setKeyword(value === 'all' ? '' : value)}
+            value={target || 'all'}
+            onValueChange={(value) => setTarget(value === 'all' ? '' : value)}
           >
-            <Select.Trigger id="pg-keyword">{keyword || '전체 키워드'}</Select.Trigger>
+            <Select.Trigger id="pg-target">{target || '모든 대상'}</Select.Trigger>
             <Select.Content>
-              <Select.Item value="all">전체 키워드</Select.Item>
-              {terms.map((k) => (
-                <Select.Item key={k} value={k}>
-                  {k}
-                </Select.Item>
-              ))}
+              <Select.Item value="all">모든 대상</Select.Item>
+              {[...new Set([...groups, ...(filters.target ? [filters.target] : [])])].map(
+                (name) => (
+                  <Select.Item key={name} value={name}>
+                    {name}
+                  </Select.Item>
+                ),
+              )}
             </Select.Content>
           </Select.Root>
         </Field>
+        {filters.keyword && (
+          <Field id="pg-keyword" label="일치한 관심 키워드">
+            <Select.Root
+              name="keyword"
+              value={keyword || 'all'}
+              onValueChange={(value) => setKeyword(value === 'all' ? '' : value)}
+            >
+              <Select.Trigger id="pg-keyword">{keyword || '전체 키워드'}</Select.Trigger>
+              <Select.Content>
+                <Select.Item value="all">전체 키워드</Select.Item>
+                <Select.Item value={filters.keyword}>{filters.keyword}</Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </Field>
+        )}
         <Field id="pg-match" label="글 범위">
           <Select.Root name="match" value={match} onValueChange={setMatch}>
             <Select.Trigger id="pg-match">
@@ -315,20 +334,6 @@ function PostFilters({
         <Field id="pg-day" label="마지막 수집일 (한국 시간)">
           <TextField.Root id="pg-day" name="day" type="date" defaultValue={filters.day} />
         </Field>
-        {filters.target && (
-          <Field id="pg-target" label="분석 대상">
-            <Select.Root
-              value={target || 'all'}
-              onValueChange={(value) => setTarget(value === 'all' ? '' : value)}
-            >
-              <Select.Trigger id="pg-target">{target || '전체 대상'}</Select.Trigger>
-              <Select.Content>
-                <Select.Item value="all">전체 대상</Select.Item>
-                <Select.Item value={filters.target}>{filters.target}</Select.Item>
-              </Select.Content>
-            </Select.Root>
-          </Field>
-        )}
         <Field id="pg-label" label="여론 분류">
           <Select.Root
             value={label || 'all'}
@@ -371,8 +376,13 @@ function PostFilters({
 function PostList() {
   const { search } = useLocation(),
     [params, setParams] = useSearchParams();
-  const query = useInfiniteQuery(pokergosuQuery(search));
-  const filters = pokergosuFilters(search);
+  const query = useInfiniteQuery(pokergosuQuery(search)),
+    policy = useQuery({
+      ...workspaceQuery('keywords', ''),
+      select: (data) => sharedPolicy(data as Record<string, unknown>),
+    });
+  const filters = pokergosuFilters(search),
+    groups = policy.data?.keyword_groups.map((group) => group.name) ?? [];
   const first = query.data?.pages[0],
     items = query.data?.pages.flatMap((p) => p.items) || [];
   return (
@@ -395,12 +405,7 @@ function PostList() {
             : '저장된 데이터를 조회합니다.'
         }
       >
-        <PostFilters
-          key={params.toString()}
-          search={search}
-          terms={first?.summary.keywords || []}
-          onChange={setParams}
-        />
+        <PostFilters key={params.toString()} search={search} groups={groups} onChange={setParams} />
         {query.isPending ? (
           <Pending />
         ) : query.isError ? (
@@ -419,7 +424,7 @@ function PostList() {
                 <Table.Header>
                   <Table.Row>
                     <Table.ColumnHeaderCell>게시글</Table.ColumnHeaderCell>
-                    <Table.ColumnHeaderCell>관심 키워드</Table.ColumnHeaderCell>
+                    <Table.ColumnHeaderCell>대상 / 분류</Table.ColumnHeaderCell>
                     <Table.ColumnHeaderCell>댓글</Table.ColumnHeaderCell>
                     <Table.ColumnHeaderCell>마지막 확인</Table.ColumnHeaderCell>
                   </Table.Row>
@@ -460,17 +465,18 @@ function PostList() {
                         )}
                       </Table.Cell>
                       <Table.Cell>
-                        <Keywords values={post.keywords} />
-                        <Flex direction="column" align="start" gap="1" mt="2">
+                        <Flex direction="column" align="start" gap="1">
                           {postOpinions(post, filters.target).length ? (
                             postOpinions(post, filters.target).map((opinion) => (
-                              <Text key={opinion.target} size="1">
+                              <Text key={opinion.target} size="2" weight="medium">
                                 {opinion.target}{' '}
                                 <Sentiment label={opinion.stale ? 'unreviewed' : opinion.label} />
                               </Text>
                             ))
                           ) : (
-                            <Badge color="gray">미분류</Badge>
+                            <Text size="1" color="gray">
+                              관심 대상 없음
+                            </Text>
                           )}
                         </Flex>
                       </Table.Cell>
