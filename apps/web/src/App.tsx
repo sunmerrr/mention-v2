@@ -6,6 +6,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import { Toaster } from 'sonner';
 import { isCombinedPath } from './combined-query';
 import { GlobalRenderFailure, PageRenderFailure } from './components/RenderFailure';
+import { ScrollMemory } from './components/ScrollMemory';
 import { Pending } from './components/ui';
 import {
   Badge,
@@ -192,6 +193,7 @@ function WorkspaceApp() {
     }));
   return (
     <DesignSystemProvider>
+      <ScrollMemory />
       <div className="workspace">
         <aside className="sidebar">
           <Link to="/" className="brand" aria-label="Mention 홈">

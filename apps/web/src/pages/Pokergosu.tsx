@@ -16,7 +16,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
 import { Empty, Failure, OpinionNote, Pending, Sentiment, time } from '../components/ui';
 import {
@@ -430,6 +430,7 @@ function PostList() {
                       <Table.Cell>
                         <Link
                           to={`/posts/${post.id}?${params.toString()}`}
+                          state={{ fromList: true }}
                           className="conversation-link"
                         >
                           <Text as="p" weight="medium" size="2">
@@ -598,13 +599,23 @@ function CommentThread({ comments, postId }: { comments: PokergosuComment[]; pos
 
 function PostDetail({ id }: { id: string }) {
   const query = useQuery(pokergosuDetailQuery(id)),
-    { search } = useLocation();
+    { search, state } = useLocation(),
+    navigate = useNavigate();
   const data = query.data;
   return (
     <>
       <Flex mb="4">
         <Button intent="quiet" asChild>
-          <Link to={`/posts${search}`}>
+          <Link
+            to={`/posts${search}`}
+            onClick={(event) => {
+              // Going back returns to the list where the reader left it, scroll included.
+              if (state?.fromList && !event.metaKey && !event.ctrlKey) {
+                event.preventDefault();
+                navigate(-1);
+              }
+            }}
+          >
             <ArrowLeft size={14} />
             게시글 목록
           </Link>
