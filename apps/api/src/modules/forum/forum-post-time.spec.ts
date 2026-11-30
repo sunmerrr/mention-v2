@@ -46,3 +46,42 @@ describe('forum header byline', () => {
     expect(metadataByline('작성자 정보 없음')).toBeNull();
   });
 });
+
+describe('forum line breaks', () => {
+  it('keeps the page line breaks for reading without changing the review signature', async () => {
+    const { forumDetail, forumSignature } = await import('./forum-evidence.js');
+    const { pokergosuRawThreadSchema } = await import('@app/shared');
+    const policy = {
+      version: 1 as const,
+      keywords: ['APL'],
+      keyword_groups: [{ id: 'apl', name: 'APL', kind: 'event' as const, keywords: ['APL'] }],
+      sources: { kakao: { disabled: [] }, pokergosu: { disabled: [] } },
+    };
+    const base = {
+      id: '100465033',
+      url: 'https://www.pokergosu.com/free/100465033',
+      title: '제목',
+      body: '첫 줄APL 둘째 줄',
+      images: [],
+      comments: [{ id: '1', text: '댓글 하나댓글 둘', images: [] }],
+      comment_coverage: 'unknown',
+      expected_comments: null,
+      unavailable_comments: null,
+    };
+    const plain = forumDetail(pokergosuRawThreadSchema.parse(base), 1, policy);
+    const lined = forumDetail(
+      pokergosuRawThreadSchema.parse({
+        ...base,
+        formatted_body: '첫 줄\nAPL 둘째 줄',
+        comments: [{ ...base.comments[0], formatted_text: '댓글 하나\n댓글 둘' }],
+      }),
+      1,
+      policy,
+    );
+    expect(plain.formattedBody).toBeUndefined();
+    expect(lined.formattedBody).toBe('첫 줄\nAPL 둘째 줄');
+    expect(lined.comments[0]?.formattedText).toBe('댓글 하나\n댓글 둘');
+    expect(lined.body).toBe(plain.body);
+    expect(forumSignature(lined, 'apl', policy)).toBe(forumSignature(plain, 'apl', policy));
+  });
+});

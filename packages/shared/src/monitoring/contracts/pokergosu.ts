@@ -85,6 +85,8 @@ export interface PokergosuComment {
   author: string;
   publishedAt: string | null;
   text: string;
+  /** The text with its line breaks, for reading; matching and signatures use `text`. */
+  formattedText?: string;
   hasMedia: boolean;
   keywords: string[];
   /** The comment this one replies to; null or absent for a top-level comment. */
@@ -94,6 +96,8 @@ export interface PokergosuDetail {
   evaluations?: ForumEvaluation[];
   post: PokergosuPost;
   body: string;
+  /** The body with its line breaks, for reading; matching and signatures use `body`. */
+  formattedBody?: string;
   images: PokergosuImage[];
   imagesSkipped: number;
   comments: PokergosuComment[];
@@ -151,6 +155,7 @@ export const pokergosuSummarySchema = z.object({
 export const pokergosuDetailSchema = z.object({
   post: pokergosuPostSchema,
   body: z.string(),
+  formattedBody: z.string().optional(),
   images: z.array(imageSchema),
   imagesSkipped: z.number().int().nonnegative(),
   comments: z.array(
@@ -161,6 +166,7 @@ export const pokergosuDetailSchema = z.object({
       author: z.string(),
       publishedAt: z.string().nullable(),
       text: z.string(),
+      formattedText: z.string().optional(),
       hasMedia: z.boolean(),
       keywords: z.array(z.string()),
       parentId: z.string().nullable().optional(),

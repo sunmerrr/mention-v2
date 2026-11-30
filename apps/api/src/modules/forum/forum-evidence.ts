@@ -44,6 +44,7 @@ export function forumDetail(
     author: c.author,
     publishedAt: c.published_at || null,
     text: c.text,
+    ...(c.formatted_text ? { formattedText: c.formatted_text } : {}),
     hasMedia: c.has_media,
     images: c.images.map(image),
     imagesSkipped: c.images_skipped,
@@ -69,6 +70,8 @@ export function forumDetail(
       imageCount: raw.images.length + comments.reduce((n, c) => n + c.images.length, 0),
     },
     body: raw.body,
+    // Display only: the signature below keeps using `body`, so existing reviews stay current.
+    ...(raw.formatted_body ? { formattedBody: raw.formatted_body } : {}),
     images: raw.images.map(image),
     imagesSkipped: raw.images_skipped,
     comments: comments.slice(0, 100),

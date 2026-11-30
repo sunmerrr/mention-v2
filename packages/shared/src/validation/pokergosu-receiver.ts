@@ -46,6 +46,8 @@ const comment = z
   .object({
     id,
     text: z.string().max(200000),
+    /** The same text with the page's line breaks; sent only when it has more than one line. */
+    formatted_text: z.string().max(200000).optional(),
     ...metadata,
     ...media,
     parent_id: id.nullable().optional(),
@@ -71,6 +73,8 @@ export const pokergosuRawThreadSchema = z
     url: postUrl,
     title: z.string().max(2000),
     body: z.string().max(200000),
+    /** The body with the page's line breaks; sent only when it has more than one line. */
+    formatted_body: z.string().max(200000).optional(),
     ...metadata,
     ...media,
     comments: z.array(comment).max(3000),

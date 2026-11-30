@@ -573,7 +573,7 @@ function CommentThread({ comments, postId }: { comments: PokergosuComment[]; pos
             {missingParent && (
               <span className="board-mention">저장되지 않은 댓글에 단 답글 · </span>
             )}
-            {comment.text || '이미지·미디어 댓글 (텍스트 해석 생략)'}
+            {comment.formattedText || comment.text || '이미지·미디어 댓글 (텍스트 해석 생략)'}
           </p>
           {comment.hasMedia && comment.text && (
             <Text as="p" size="1" color="gray">
@@ -693,7 +693,9 @@ function PostDetail({ id }: { id: string }) {
                 <Keywords values={data.post.keywords} />
               </div>
               <Text as="p" size="3" className="message-copy board-body">
-                {data.body || '저장된 텍스트 본문이 없습니다. 이미지 내용은 해석하지 않습니다.'}
+                {data.formattedBody ||
+                  data.body ||
+                  '저장된 텍스트 본문이 없습니다. 이미지 내용은 해석하지 않습니다.'}
               </Text>
               <ImageGallery images={data.images} skipped={data.imagesSkipped} postId={id} />
             </article>
