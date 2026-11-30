@@ -4,6 +4,7 @@ import {
   type KeywordPolicy,
   sourceKeywords,
 } from '@app/shared/monitoring/contracts/keyword-policy';
+import { clipText } from '@app/shared/monitoring/domain/clip-text';
 import { keywordIdentity, keywordMatches } from '@app/shared/monitoring/domain/keyword-rules';
 import { matchingExclusions } from '../../shared/monitoring/exclusion-rules.js';
 import { type NativeEpisode, nativeOrder } from './native-groups.js';
@@ -15,7 +16,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const unreviewed = 'unreviewed' as const;
 export const nativeEpisodeId = (anchor: NativeMessage) =>
   digest(['kakao-native-v1', anchor.roomId, anchor.logId]).slice(0, 32);
-const title = (anchor: NativeMessage) => anchor.text.replace(/\s+/gu, ' ').trim().slice(0, 140);
+const title = (anchor: NativeMessage) => clipText(anchor.text.replace(/\s+/gu, ' ').trim(), 140);
 
 export function nativeKeywords(policy: KeywordPolicy) {
   const terms = sourceKeywords(policy, 'kakao');
@@ -142,7 +143,7 @@ export function nativeConversation(
           .map(({ id, author, text, time, own }) => ({
             id,
             author,
-            text: text.slice(0, 280),
+            text: clipText(text, 280),
             at: time,
             own,
             truncated: text.length > 280,

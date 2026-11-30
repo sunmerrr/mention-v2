@@ -1,3 +1,4 @@
+import { clipText } from './clip-text';
 import type { OpinionDetail } from './opinion-aspect';
 export const stances = ['positive', 'negative', 'neutral', 'mixed', 'uncertain'] as const;
 export type Stance = (typeof stances)[number];
@@ -112,7 +113,7 @@ export function selectConversationSections(dataset: Dataset, scope: Scope) {
   const preview = (c: Conversation) =>
     (c.contextPreview || []).slice(0, 3).map((m) => ({
       ...m,
-      text: m.text.slice(0, 180),
+      text: clipText(m.text, 180),
       truncated: !!m.truncated || m.text.length > 180,
     }));
   const scoped = scopedConversations(dataset, scope);
