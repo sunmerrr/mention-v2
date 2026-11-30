@@ -97,7 +97,13 @@ export function Keywords({ data }: { data: Row }) {
     [suggestions, setSuggestions] = useState<Row[]>([]),
     [sample, setSample] = useState(''),
     [check, setCheck] = useState<Row>();
-  const words = split(wordText);
+  const listedWords = split(wordText);
+  const words = [
+    ...new Set([
+      ...listedWords,
+      ...groups.flatMap((group) => split(strings(group.keywords).join('\n'))),
+    ]),
+  ];
   const state = useAction();
   const [expandedGroup, setExpandedGroup] = useState<string>();
   const [editRules, setEditRules] = useState(false);
@@ -184,7 +190,20 @@ export function Keywords({ data }: { data: Row }) {
                 name="keywords"
                 label="포함 키워드 · 한 줄에 하나"
                 value={wordText}
-                onChange={setWordText}
+                onChange={(value) => {
+                  const next = new Set(split(value));
+                  const removed = new Set(listedWords.filter((word) => !next.has(word)));
+                  if (removed.size)
+                    setGroups((current) =>
+                      current.map((group) => ({
+                        ...group,
+                        keywords: strings(group.keywords).filter(
+                          (word) => !removed.has(word.trim()),
+                        ),
+                      })),
+                    );
+                  setWordText(value);
+                }}
                 rows={12}
               />
               <Multiline
@@ -365,6 +384,15 @@ export function Keywords({ data }: { data: Row }) {
                     aria-label={`${name} 하위 키워드`}
                     rows={5}
                     value={strings(group.keywords).join('\n')}
+                    onBlur={() => {
+                      const additions = split(strings(group.keywords).join('\n')).filter(
+                        (word) => !listedWords.includes(word),
+                      );
+                      if (additions.length)
+                        setWordText((current) =>
+                          [...new Set([...split(current), ...additions])].join('\n'),
+                        );
+                    }}
                     onChange={(event) =>
                       setGroups(
                         groups.map((value, i) =>
