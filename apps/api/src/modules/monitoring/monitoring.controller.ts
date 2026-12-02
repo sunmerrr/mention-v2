@@ -24,20 +24,10 @@ export class MonitoringController {
   @Get('hourly') hourlyOpinions() {
     return this.hourly.read();
   }
-  @Get('keyword-opinions') keywordOpinions(@Query() query: Record<string, unknown>) {
+  @Get('keyword-opinions') keywordOpinions(@Query() query: Record<string, string>) {
     const day = z.iso.date();
-    const name = z.string().min(1).max(100);
     const input = z
-      .object({
-        from: day,
-        to: day,
-        // `target` repeats once per keyword compared.
-        target: z
-          .union([name, z.array(name)])
-          .optional()
-          .transform((value) => (value === undefined ? [] : [value].flat()))
-          .refine((value) => value.length <= 5, '키워드는 5개까지 비교할 수 있습니다.'),
-      })
+      .object({ from: day, to: day, target: z.string().max(100).optional() })
       .refine(({ from, to }) => from <= to, '시작일이 종료일보다 늦습니다.')
       .refine(
         ({ from, to }) => Date.parse(to) - Date.parse(from) <= 366 * 86_400_000,
@@ -46,12 +36,11 @@ export class MonitoringController {
       .safeParse(query);
     if (!input.success)
       throw new AppError(
-        'INVALID_KEYWORD_QUERY',
-        input.error.issues[0]?.message ?? '기간과 키워드를 확인해 주세요.',
+        'INVALID_PERIOD',
+        input.error.issues[0]?.message ?? '잘못된 기간입니다.',
         400,
       );
-    const { from, to, target } = input.data;
-    return this.keywords.read({ from, to, targets: target });
+    return this.keywords.read(input.data);
   }
   @Get('classifications/request-state/:requestId') requestState(
     @Param('requestId') requestId: string,

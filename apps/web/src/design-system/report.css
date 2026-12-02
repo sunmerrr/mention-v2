@@ -1631,24 +1631,3 @@
   font-size: 12px;
   box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
 }
-
-.ds-series-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-  font-size: var(--font-size-1);
-  color: var(--mention-text-secondary);
-}
-.ds-series-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.ds-series-legend span {
-  width: 14px;
-  height: 3px;
-  border-radius: 2px;
-}
