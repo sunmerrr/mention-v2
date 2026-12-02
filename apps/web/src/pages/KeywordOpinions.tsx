@@ -10,7 +10,7 @@ import {
   opinionAspects,
 } from '@app/shared/monitoring/domain/opinion-aspect';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Failure, Pending, Sentiment } from '../components/ui';
@@ -703,16 +703,13 @@ function KeywordPicker({
         </Badge>
       ))}
       {chosen.length < maxKeywords && addable.length > 0 && (
-        // Remounted per selection so the list always reopens empty, showing its placeholder.
-        <Select.Root
-          key={chosen.join('\n')}
-          onValueChange={(value) => setTargets([...chosen, value])}
-        >
-          <Select.Trigger
-            aria-label="비교할 키워드 추가"
-            variant="soft"
-            placeholder={chosen.length ? '+ 비교할 키워드 추가' : '키워드 선택'}
-          />
+        <Select.Root value="" onValueChange={(value) => setTargets([...chosen, value])}>
+          <Select.Trigger aria-label="비교할 키워드 추가" variant="ghost">
+            <Flex align="center" gap="1">
+              <Plus size={14} aria-hidden="true" />
+              {chosen.length ? '비교할 키워드 추가' : '키워드 선택'}
+            </Flex>
+          </Select.Trigger>
           <Select.Content>
             {addable.map(({ name, total }) => (
               <Select.Item key={name} value={name}>
