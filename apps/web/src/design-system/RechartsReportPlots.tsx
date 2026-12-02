@@ -544,3 +544,91 @@ export function StackedPlot({
     </div>
   );
 }
+
+export type HourlyDatum = {
+  hour: string;
+  label: string;
+  negative: number;
+  positive: number;
+  other: number;
+  unreviewed: number;
+  total: number;
+};
+/**
+ * A week of hours as stacked bars. The bars are too narrow to aim at, so the tooltip follows
+ * the pointer and the day boundaries carry the axis labels.
+ */
+export function HourlyChart({ data }: { data: HourlyDatum[] }) {
+  const { ref, width, ready } = useChartSize(320);
+  const chartId = useId();
+  const dayStarts = data.filter(({ hour }) => hour.endsWith('T00')).map(({ hour }) => hour);
+  return (
+    <div className="ds-chart-plot" ref={ref} data-ready={ready || undefined}>
+      <BarChart
+        id={`${chartId}-plot`}
+        width={width}
+        height={220}
+        margin={{ top: 12, bottom: 0, left: 0, right: 8 }}
+        data={data}
+        barCategoryGap={1}
+      >
+        <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray="2 4" />
+        <XAxis
+          {...reportAxis}
+          height={26}
+          dataKey="hour"
+          ticks={dayStarts}
+          tickFormatter={(hour: string) =>
+            `${Number(hour.slice(5, 7))}/${Number(hour.slice(8, 10))}`
+          }
+        />
+        <YAxis
+          {...reportAxis}
+          width={34}
+          tickMargin={5}
+          allowDecimals={false}
+          domain={[0, (max: number) => Math.max(4, max)]}
+          tickFormatter={(value: number) => chartNumber.format(value)}
+        />
+        {dayStarts.map((hour) => (
+          <ReferenceLine key={hour} x={hour} stroke={gridColor} />
+        ))}
+        <Tooltip
+          cursor={{ fill: 'var(--mention-border-subtle)' }}
+          isAnimationActive={false}
+          content={({ active, payload }) => {
+            const datum = active && (payload?.[0]?.payload as HourlyDatum | undefined);
+            if (!datum) return null;
+            return (
+              <div className="ds-chart-tooltip">
+                <strong>{datum.label}</strong>
+                {datum.total ? (
+                  weeklyStack
+                    .filter(({ key }) => datum[key])
+                    .map(({ key, label }) => (
+                      <span key={key}>
+                        {label} {chartNumber.format(datum[key])}건
+                      </span>
+                    ))
+                ) : (
+                  <span>기록 없음</span>
+                )}
+              </div>
+            );
+          }}
+        />
+        {weeklyStack.map(({ key, tone }, index) => (
+          <Bar
+            key={key}
+            id={`${chartId}-${key}`}
+            dataKey={key}
+            stackId="hour"
+            fill={chartColor(tone)}
+            radius={index === weeklyStack.length - 1 ? [2, 2, 0, 0] : 0}
+            isAnimationActive={false}
+          />
+        ))}
+      </BarChart>
+    </div>
+  );
+}

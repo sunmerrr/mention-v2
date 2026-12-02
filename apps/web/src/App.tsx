@@ -29,6 +29,7 @@ const imports = {
   pokergosu: () => import('./pages/Pokergosu'),
   opinionBriefing: () => import('./pages/OpinionBriefing'),
   topics: () => import('./pages/TopicBriefing'),
+  hourly: () => import('./pages/HourlyOpinions'),
   conversations: () => import('./pages/Conversations'),
   reviews: () => import('./pages/Reviews'),
   detail: () => import('./pages/Detail'),
@@ -38,6 +39,7 @@ const imports = {
 const DesignSystemCatalog = lazy(imports.designSystem),
   OpinionBriefing = lazy(imports.opinionBriefing),
   TopicBriefing = lazy(imports.topics),
+  HourlyOpinions = lazy(imports.hourly),
   Pokergosu = lazy(imports.pokergosu),
   Conversations = lazy(imports.conversations),
   Reviews = lazy(imports.reviews),
@@ -47,6 +49,7 @@ const DesignSystemCatalog = lazy(imports.designSystem),
 export async function preloadRoute(path: string) {
   if (isCombinedPath(path)) await imports.opinionBriefing();
   else if (path === '/trending') await imports.topics();
+  else if (path === '/live') await imports.hourly();
   else if (path === '/design-system') await imports.designSystem();
   else if (
     path === '/pokergosu' ||
@@ -69,6 +72,7 @@ const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string
       ['/', '종합 여론'],
       ['/kakao', '카톡 여론'],
       ['/pokergosu', '포커고수 여론'],
+      ['/live', '실시간 여론'],
       ['/trends', '동향 분석'],
       ['/trending', '화제 브리핑'],
       // 일일 브리핑 (/briefing) is hidden from the menu for now; the page itself still opens.
@@ -268,6 +272,7 @@ function WorkspaceApp() {
                 <Route path="/kakao/keywords/:target" element={<OpinionBriefing />} />
                 <Route path="/pokergosu/keywords/:target" element={<OpinionBriefing />} />
                 <Route path="/trending" element={<TopicBriefing />} />
+                <Route path="/live" element={<HourlyOpinions />} />
                 <Route path="/evidence" element={<Evidence />} />
                 <Route path="/conversations" element={<Conversations />} />
                 <Route path="/conversations/:id" element={<Detail />} />

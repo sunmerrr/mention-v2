@@ -161,6 +161,29 @@ const SharePlot = lazy(() =>
     default: SharePlot,
   })),
 );
+const HourlyChart = lazy(() =>
+  import('./RechartsReportPlots').then(({ HourlyChart }) => ({
+    default: HourlyChart,
+  })),
+);
+
+export type { HourlyDatum } from './RechartsReportPlots';
+/** A week of hourly stacked bars; loads the chart library on first use. */
+export function HourlyPlot({
+  label,
+  data,
+}: {
+  label: string;
+  data: import('./RechartsReportPlots').HourlyDatum[];
+}) {
+  return (
+    <figure className="ds-analysis-chart" aria-label={label}>
+      <Suspense fallback={null}>
+        <HourlyChart data={data} />
+      </Suspense>
+    </figure>
+  );
+}
 const WeeklyChart = lazy(() =>
   import('./RechartsReportPlots').then(({ WeeklyChart }) => ({
     default: WeeklyChart,

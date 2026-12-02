@@ -15,6 +15,7 @@ const pages = new Set([
   '/combined',
   '/kakao',
   '/trending',
+  '/live',
   '/pokergosu',
   '/posts',
   '/conversations',

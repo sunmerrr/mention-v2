@@ -12,6 +12,7 @@ import { CampaignView } from './campaign-view.js';
 import { ContextExport } from './context-export.js';
 import { EpisodeEdits } from './episode-edits.js';
 import { GuideRepository } from './guide.repository.js';
+import { HourlyOpinions } from './hourly-opinions.js';
 import { MessageTimeline } from './message-timeline.js';
 import { MONITORING_SOURCE, MonitoringRepository } from './monitoring.repository.js';
 import { MonitoringService } from './monitoring.service.js';
@@ -44,6 +45,7 @@ import { TimelineTrends } from './timeline-trends.js';
     PostgresBackups,
     AliasesRepository,
     EpisodeEdits,
+    HourlyOpinions,
   ],
   exports: [
     EvidenceRepository,
@@ -54,6 +56,7 @@ import { TimelineTrends } from './timeline-trends.js';
     TimelineTrends,
     BriefingRepository,
     CampaignRegistry,
+    HourlyOpinions,
   ],
 })
 export class MonitoringModule {}

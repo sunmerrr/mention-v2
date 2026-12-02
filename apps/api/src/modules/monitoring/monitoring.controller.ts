@@ -9,12 +9,19 @@ import { z } from 'zod';
 import { AppError } from '../../shared/errors/app-error.js';
 import { CorrectionDto } from './dto/correction.dto.js';
 import { MonitoringListDto, MonitoringScopeDto } from './dto/monitoring-query.dto.js';
+import { HourlyOpinions } from './hourly-opinions.js';
 import { MonitoringService } from './monitoring.service.js';
 import { isLocalRequest, mutationScope, requestOriginScope } from './mutation-scope.js';
 
 @Controller(['api/v1/monitoring', 'api'])
 export class MonitoringController {
-  constructor(private readonly monitoring: MonitoringService) {}
+  constructor(
+    private readonly monitoring: MonitoringService,
+    private readonly hourly: HourlyOpinions,
+  ) {}
+  @Get('hourly') hourlyOpinions() {
+    return this.hourly.read();
+  }
   @Get('classifications/request-state/:requestId') requestState(
     @Param('requestId') requestId: string,
     @Req() request: FastifyRequest,
