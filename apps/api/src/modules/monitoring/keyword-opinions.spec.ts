@@ -12,35 +12,44 @@ const row = (source: string, id: string, target: string, label: string, summary 
   strength: null,
   summary,
 });
+const rows = [
+  row('kakao', 'a', 'APL', 'negative'),
+  row('kakao', 'a', '포커룰루', 'positive'),
+  row('kakao', 'b', 'APL', 'neutral'),
+  row('pokergosu', 'a', 'SENT', 'negative'),
+  row('kakao', 'c', '포커룰루', 'neutral'),
+  row('kakao', 'd', '포커룰루', 'mixed'),
+];
+const opinions = new KeywordOpinions({
+  db: { execute: async () => ({ rows }) },
+} as unknown as ConstructorParameters<typeof KeywordOpinions>[0]);
+const period = { from: '2026-11-01', to: '2026-12-01' };
 
-it('reads one keyword with the keywords judged in the same conversations and posts', async () => {
-  const rows = [
-    row('kakao', 'a', 'APL', 'negative'),
-    row('kakao', 'a', '포커룰루', 'positive'),
-    row('kakao', 'b', 'APL', 'neutral'),
-    row('pokergosu', 'a', 'SENT', 'negative'),
-    row('kakao', 'c', '포커룰루', 'neutral'),
-    row('kakao', 'd', '포커룰루', 'mixed'),
-  ];
-  const opinions = new KeywordOpinions({
-    db: { execute: async () => ({ rows }) },
-  } as unknown as ConstructorParameters<typeof KeywordOpinions>[0]);
-  const read = await opinions.read({ from: '2026-11-01', to: '2026-12-01' });
-  // With no keyword asked for, the busiest one is shown.
-  expect(read.target).toBe('포커룰루');
+it('shows the busiest keyword when none was asked for', async () => {
+  const read = await opinions.read(period);
+  expect(read.chosen).toEqual(['포커룰루']);
   expect(read.targets).toEqual([
     { name: '포커룰루', total: 3 },
     { name: 'APL', total: 2 },
     { name: 'SENT', total: 1 },
   ]);
-  const apl = await opinions.read({ from: '2026-11-01', to: '2026-12-01', target: 'APL' });
-  expect(apl.records.map(({ id, summary }) => [id, summary])).toEqual([
-    ['a', '요지'],
+});
+
+it('reads several keywords with the keywords judged beside each', async () => {
+  const read = await opinions.read({ ...period, targets: ['APL', 'SENT', 'APL'] });
+  expect(read.chosen).toEqual(['APL', 'SENT']);
+  expect(read.records.map(({ target, id, summary }) => [target, id, summary])).toEqual([
+    ['APL', 'a', '요지'],
     // Neutral records are counted without their gist.
-    ['b', null],
+    ['APL', 'b', null],
+    ['SENT', 'a', '요지'],
   ]);
-  // Pokergosu post "a" is not Kakao conversation "a".
-  expect(apl.related).toEqual([
-    { name: '포커룰루', together: 1, positive: 1, negative: 0, other: 0 },
+  expect(read.related).toEqual([
+    // Pokergosu post "a" is not Kakao conversation "a".
+    {
+      target: 'APL',
+      keywords: [{ name: '포커룰루', together: 1, positive: 1, negative: 0, other: 0 }],
+    },
+    { target: 'SENT', keywords: [] },
   ]);
 });

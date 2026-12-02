@@ -11,6 +11,12 @@
   --mention-chart-unreviewed: #e5edf9;
   --mention-chart-kakao: #8060ed;
   --mention-chart-pokergosu: #089580;
+  /* Keywords compared side by side; apart from the stance hues so a line never reads as a stance. */
+  --mention-chart-series-1: #2b59c3;
+  --mention-chart-series-2: #e07a1f;
+  --mention-chart-series-3: #0f8f7a;
+  --mention-chart-series-4: #8a4fd8;
+  --mention-chart-series-5: #6b7280;
   --mention-chart-density-1: #eaf3ff;
   --mention-chart-density-2: #cbe2ff;
   --mention-chart-density-3: #98c2ff;

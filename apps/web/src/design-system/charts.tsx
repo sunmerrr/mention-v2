@@ -187,6 +187,44 @@ export function HourlyPlot({
     </figure>
   );
 }
+const SeriesLineChart = lazy(() =>
+  import('./RechartsReportPlots').then(({ SeriesLineChart }) => ({
+    default: SeriesLineChart,
+  })),
+);
+
+export type { SeriesDatum } from './RechartsReportPlots';
+/** Keywords compared as one line each, with a legend; loads the chart library on first use. */
+export function SeriesLinePlot({
+  label,
+  data,
+  series,
+  unit,
+}: {
+  label: string;
+  data: import('./RechartsReportPlots').SeriesDatum[];
+  series: string[];
+  unit?: string;
+}) {
+  return (
+    <figure className="ds-analysis-chart" aria-label={label}>
+      <ul className="ds-series-legend" aria-label={`${label} 범례`}>
+        {series.map((name, index) => (
+          <li key={name}>
+            <span
+              aria-hidden="true"
+              style={{ background: `var(--mention-chart-series-${(index % 5) + 1})` }}
+            />
+            {name}
+          </li>
+        ))}
+      </ul>
+      <Suspense fallback={null}>
+        <SeriesLineChart data={data} series={series} unit={unit} />
+      </Suspense>
+    </figure>
+  );
+}
 const WeeklyChart = lazy(() =>
   import('./RechartsReportPlots').then(({ WeeklyChart }) => ({
     default: WeeklyChart,

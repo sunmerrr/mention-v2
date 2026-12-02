@@ -638,3 +638,79 @@ export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; dail
     </div>
   );
 }
+
+export type SeriesDatum = { key: string; label: string } & Record<string, number | string>;
+export const seriesColor = (index: number) => `var(--mention-chart-series-${(index % 5) + 1})`;
+/** One line per series over days (`key` is `YYYY-MM-DD`), for keywords compared side by side. */
+export function SeriesLineChart({
+  data,
+  series,
+  unit = '건',
+}: {
+  data: SeriesDatum[];
+  series: string[];
+  unit?: string;
+}) {
+  const { ref, width, ready } = useChartSize(320);
+  const chartId = useId();
+  return (
+    <div className="ds-chart-plot" ref={ref} data-ready={ready || undefined}>
+      <LineChart
+        id={`${chartId}-plot`}
+        width={width}
+        height={240}
+        margin={{ top: 12, bottom: 0, left: 0, right: 12 }}
+        data={data}
+      >
+        <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray="2 4" />
+        <XAxis
+          {...reportAxis}
+          height={26}
+          dataKey="key"
+          interval="preserveStartEnd"
+          minTickGap={14}
+          tickFormatter={(day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`}
+        />
+        <YAxis
+          {...reportAxis}
+          width={34}
+          tickMargin={5}
+          allowDecimals={false}
+          domain={[0, (max: number) => Math.max(4, max)]}
+          tickFormatter={(value: number) => chartNumber.format(value)}
+        />
+        <Tooltip
+          cursor={{ stroke: 'var(--mention-border)' }}
+          isAnimationActive={false}
+          content={({ active, payload }) => {
+            const datum = active && (payload?.[0]?.payload as SeriesDatum | undefined);
+            if (!datum) return null;
+            return (
+              <div className="ds-chart-tooltip">
+                <strong>{datum.label}</strong>
+                {series.map((name, index) => (
+                  <span key={name} style={{ color: seriesColor(index) }}>
+                    {name} {chartNumber.format(Number(datum[name] ?? 0))}
+                    {unit}
+                  </span>
+                ))}
+              </div>
+            );
+          }}
+        />
+        {series.map((name, index) => (
+          <Line
+            key={name}
+            id={`${chartId}-${index}`}
+            dataKey={name}
+            stroke={seriesColor(index)}
+            strokeWidth={2}
+            strokeDasharray={index % 2 ? '5 3' : undefined}
+            dot={data.length <= 31 ? { r: 2.5, fill: seriesColor(index), stroke: 'none' } : false}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </div>
+  );
+}
