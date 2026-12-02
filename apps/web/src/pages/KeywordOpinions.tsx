@@ -27,6 +27,7 @@ import {
   Text,
   TextField,
 } from '../design-system';
+import { relatedHref } from '../navigation';
 import { api } from '../queries';
 
 const periods = [
@@ -64,9 +65,12 @@ const dayLabel = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.sl
 const number = (value: number) => value.toLocaleString('ko-KR');
 
 function detailHref({ source, id }: KeywordOpinionRecord) {
-  return source === 'kakao'
-    ? `/conversations/${encodeURIComponent(id)}`
-    : `/posts/${encodeURIComponent(id)}`;
+  return relatedHref(
+    source === 'kakao'
+      ? `/conversations/${encodeURIComponent(id)}`
+      : `/posts/${encodeURIComponent(id)}`,
+    '/keyword-opinions',
+  );
 }
 
 /** The period and keyword live in the address so a view can be shared and reopened. */

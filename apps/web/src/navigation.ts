@@ -5,6 +5,8 @@ const menuPaths = new Set([
   '/combined',
   '/kakao',
   '/trending',
+  '/live',
+  '/keyword-opinions',
   '/pokergosu',
   '/posts',
   '/conversations',
