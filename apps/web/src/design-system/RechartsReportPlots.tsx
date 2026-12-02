@@ -582,6 +582,8 @@ export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; dail
           height={26}
           dataKey="hour"
           ticks={dayStarts}
+          // Days are labelled only where they fit; a month of days on a phone would overlap.
+          {...(daily ? { interval: 'preserveStartEnd' as const, minTickGap: 14 } : {})}
           tickFormatter={(hour: string) =>
             `${Number(hour.slice(5, 7))}/${Number(hour.slice(8, 10))}`
           }
