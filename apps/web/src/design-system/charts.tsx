@@ -168,18 +168,21 @@ const HourlyChart = lazy(() =>
 );
 
 export type { HourlyDatum } from './RechartsReportPlots';
-/** A week of hourly stacked bars; loads the chart library on first use. */
+/** Hourly or daily stacked stance bars; loads the chart library on first use. */
 export function HourlyPlot({
   label,
   data,
+  daily,
 }: {
   label: string;
   data: import('./RechartsReportPlots').HourlyDatum[];
+  /** Bars are days (`YYYY-MM-DD`) instead of hours. */
+  daily?: boolean;
 }) {
   return (
     <figure className="ds-analysis-chart" aria-label={label}>
       <Suspense fallback={null}>
-        <HourlyChart data={data} />
+        <HourlyChart data={data} daily={daily} />
       </Suspense>
     </figure>
   );

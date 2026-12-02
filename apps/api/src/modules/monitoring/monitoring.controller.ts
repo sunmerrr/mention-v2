@@ -10,6 +10,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { CorrectionDto } from './dto/correction.dto.js';
 import { MonitoringListDto, MonitoringScopeDto } from './dto/monitoring-query.dto.js';
 import { HourlyOpinions } from './hourly-opinions.js';
+import { KeywordOpinions } from './keyword-opinions.js';
 import { MonitoringService } from './monitoring.service.js';
 import { isLocalRequest, mutationScope, requestOriginScope } from './mutation-scope.js';
 
@@ -18,9 +19,28 @@ export class MonitoringController {
   constructor(
     private readonly monitoring: MonitoringService,
     private readonly hourly: HourlyOpinions,
+    private readonly keywords: KeywordOpinions,
   ) {}
   @Get('hourly') hourlyOpinions() {
     return this.hourly.read();
+  }
+  @Get('keyword-opinions') keywordOpinions(@Query() query: Record<string, string>) {
+    const day = z.iso.date();
+    const input = z
+      .object({ from: day, to: day, target: z.string().max(100).optional() })
+      .refine(({ from, to }) => from <= to, '시작일이 종료일보다 늦습니다.')
+      .refine(
+        ({ from, to }) => Date.parse(to) - Date.parse(from) <= 366 * 86_400_000,
+        '기간은 1년까지 볼 수 있습니다.',
+      )
+      .safeParse(query);
+    if (!input.success)
+      throw new AppError(
+        'INVALID_PERIOD',
+        input.error.issues[0]?.message ?? '잘못된 기간입니다.',
+        400,
+      );
+    return this.keywords.read(input.data);
   }
   @Get('classifications/request-state/:requestId') requestState(
     @Param('requestId') requestId: string,

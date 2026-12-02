@@ -558,10 +558,13 @@ export type HourlyDatum = {
  * A week of hours as stacked bars. The bars are too narrow to aim at, so the tooltip follows
  * the pointer and the day boundaries carry the axis labels.
  */
-export function HourlyChart({ data }: { data: HourlyDatum[] }) {
+/** Stacked stances per hour (`YYYY-MM-DDTHH`) or, with `daily`, per day (`YYYY-MM-DD`). */
+export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; daily?: boolean }) {
   const { ref, width, ready } = useChartSize(320);
   const chartId = useId();
-  const dayStarts = data.filter(({ hour }) => hour.endsWith('T00')).map(({ hour }) => hour);
+  const dayStarts = daily
+    ? undefined
+    : data.filter(({ hour }) => hour.endsWith('T00')).map(({ hour }) => hour);
   return (
     <div className="ds-chart-plot" ref={ref} data-ready={ready || undefined}>
       <BarChart
@@ -571,7 +574,7 @@ export function HourlyChart({ data }: { data: HourlyDatum[] }) {
         margin={{ top: 12, bottom: 0, left: 0, right: 8 }}
         data={data}
         // On a phone a week of hours is under 2px a bar; gaps would leave only the gaps.
-        barCategoryGap={width < 700 ? 0 : 1}
+        barCategoryGap={daily ? '20%' : width < 700 ? 0 : 1}
       >
         <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray="2 4" />
         <XAxis
@@ -591,7 +594,7 @@ export function HourlyChart({ data }: { data: HourlyDatum[] }) {
           domain={[0, (max: number) => Math.max(4, max)]}
           tickFormatter={(value: number) => chartNumber.format(value)}
         />
-        {dayStarts.map((hour) => (
+        {dayStarts?.map((hour) => (
           <ReferenceLine key={hour} x={hour} stroke={gridColor} />
         ))}
         <Tooltip

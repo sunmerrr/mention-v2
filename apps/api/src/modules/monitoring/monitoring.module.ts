@@ -13,6 +13,7 @@ import { ContextExport } from './context-export.js';
 import { EpisodeEdits } from './episode-edits.js';
 import { GuideRepository } from './guide.repository.js';
 import { HourlyOpinions } from './hourly-opinions.js';
+import { KeywordOpinions } from './keyword-opinions.js';
 import { MessageTimeline } from './message-timeline.js';
 import { MONITORING_SOURCE, MonitoringRepository } from './monitoring.repository.js';
 import { MonitoringService } from './monitoring.service.js';
@@ -46,6 +47,7 @@ import { TimelineTrends } from './timeline-trends.js';
     AliasesRepository,
     EpisodeEdits,
     HourlyOpinions,
+    KeywordOpinions,
   ],
   exports: [
     EvidenceRepository,
@@ -57,6 +59,7 @@ import { TimelineTrends } from './timeline-trends.js';
     BriefingRepository,
     CampaignRegistry,
     HourlyOpinions,
+    KeywordOpinions,
   ],
 })
 export class MonitoringModule {}

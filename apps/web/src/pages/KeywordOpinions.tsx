@@ -1,0 +1,456 @@
+import type { HourlySource } from '@app/shared/monitoring/contracts/hourly';
+import type {
+  KeywordOpinionRecord,
+  KeywordOpinionsPayload,
+} from '@app/shared/monitoring/contracts/keyword-opinions';
+import {
+  type OpinionAspect,
+  opinionAspectNames,
+  opinionAspects,
+} from '@app/shared/monitoring/domain/opinion-aspect';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Empty, Failure, Pending, Sentiment } from '../components/ui';
+import {
+  Badge,
+  Button,
+  Flex,
+  type HourlyDatum,
+  HourlyPlot,
+  PageHeader,
+  ReportDistribution,
+  ReportSection,
+  Select,
+  Table,
+  Tabs,
+  Text,
+  TextField,
+} from '../design-system';
+import { api } from '../queries';
+
+const periods = [
+  { value: '7', label: '최근 7일' },
+  { value: '30', label: '최근 30일' },
+  { value: '90', label: '최근 90일' },
+  { value: 'custom', label: '직접 선택' },
+] as const;
+const sources: { value: '' | HourlySource; label: string }[] = [
+  { value: '', label: '전체 출처' },
+  { value: 'kakao', label: '카톡' },
+  { value: 'pokergosu', label: '포커고수' },
+];
+const sourceNames: Record<HourlySource, string> = { kakao: '카톡', pokergosu: '포커고수' };
+const stanceTabs = [
+  { label: 'negative', name: '부정' },
+  { label: 'positive', name: '긍정' },
+  { label: 'mixed', name: '혼합' },
+] as const;
+const pageSize = 10;
+
+const koreanDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' });
+const today = () => koreanDay.format(new Date());
+function shiftDay(day: string, days: number) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+function daysBetween(from: string, to: string) {
+  const days: string[] = [];
+  for (let day = from; day <= to && days.length <= 400; day = shiftDay(day, 1)) days.push(day);
+  return days;
+}
+const dayLabel = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
+const number = (value: number) => value.toLocaleString('ko-KR');
+
+function detailHref({ source, id }: KeywordOpinionRecord) {
+  return source === 'kakao'
+    ? `/conversations/${encodeURIComponent(id)}`
+    : `/posts/${encodeURIComponent(id)}`;
+}
+
+/** The period and keyword live in the address so a view can be shared and reopened. */
+function usePeriod() {
+  const [params, setParams] = useSearchParams();
+  const period = periods.some(({ value }) => value === params.get('period'))
+    ? (params.get('period') as (typeof periods)[number]['value'])
+    : '30';
+  const to = period === 'custom' ? params.get('to') || today() : today();
+  const from =
+    period === 'custom'
+      ? params.get('from') || shiftDay(to, -29)
+      : shiftDay(to, -(Number(period) - 1));
+  const update = (next: Record<string, string | undefined>) => {
+    const merged = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(next))
+      if (value) merged.set(key, value);
+      else merged.delete(key);
+    setParams(merged, { replace: true });
+  };
+  return { period, from, to, target: params.get('target') ?? '', update };
+}
+
+function Tallies({ records }: { records: KeywordOpinionRecord[] }) {
+  const count = (label: string) => records.filter((record) => record.label === label).length;
+  const unreviewed = count('unreviewed');
+  const bySource = (source: HourlySource) =>
+    records.filter((record) => record.source === source).length;
+  return (
+    <>
+      <ReportDistribution
+        label="여론 분포"
+        items={[
+          { tone: 'positive', label: '긍정', count: count('positive') },
+          { tone: 'negative', label: '부정', count: count('negative') },
+          { tone: 'mixed', label: '혼합', count: count('mixed') },
+          { tone: 'neutral', label: '중립', count: count('neutral') },
+        ]}
+      />
+      <Text as="p" size="1" color="gray" mt="3">
+        카톡 {number(bySource('kakao'))}건 · 포커고수 {number(bySource('pokergosu'))}건
+        {unreviewed ? ` · 아직 분류하지 않은 기록 ${number(unreviewed)}건` : ''}
+      </Text>
+    </>
+  );
+}
+
+function Daily({
+  records,
+  from,
+  to,
+}: {
+  records: KeywordOpinionRecord[];
+  from: string;
+  to: string;
+}) {
+  const days = new Map<string, HourlyDatum>(
+    daysBetween(from, to).map((day) => [
+      day,
+      {
+        hour: day,
+        label: dayLabel(day),
+        negative: 0,
+        positive: 0,
+        other: 0,
+        unreviewed: 0,
+        total: 0,
+      },
+    ]),
+  );
+  for (const { day, label } of records) {
+    const datum = days.get(day);
+    if (!datum) continue;
+    if (label === 'positive' || label === 'negative' || label === 'unreviewed') datum[label] += 1;
+    else datum.other += 1;
+    datum.total += 1;
+  }
+  return <HourlyPlot label="일별 여론" data={[...days.values()]} daily />;
+}
+
+function Aspects({ records }: { records: KeywordOpinionRecord[] }) {
+  const rows = [...opinionAspects, null]
+    .map((aspect) => {
+      const own = records.filter((record) =>
+        aspect === null
+          ? !record.aspect || !(record.aspect in opinionAspectNames)
+          : record.aspect === aspect,
+      );
+      const count = (label: string) => own.filter((record) => record.label === label).length;
+      return {
+        name: aspect ? opinionAspectNames[aspect as OpinionAspect] : '주제 미지정',
+        total: own.length,
+        positive: count('positive'),
+        negative: count('negative'),
+        mixed: count('mixed'),
+        neutral: count('neutral') + count('unreviewed'),
+      };
+    })
+    .filter(({ total }) => total > 0)
+    .sort((a, b) => b.total - a.total);
+  if (!rows.length) return <Empty>이 기간에 기록이 없습니다.</Empty>;
+  return (
+    <Table.Root style={{ whiteSpace: 'nowrap' }}>
+      <Table.Header>
+        <Table.Row>
+          <Table.ColumnHeaderCell>주제</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>전체</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>긍정</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>부정</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>혼합</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>중립·미분류</Table.ColumnHeaderCell>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {rows.map((row) => (
+          <Table.Row key={row.name}>
+            <Table.RowHeaderCell>{row.name}</Table.RowHeaderCell>
+            <Table.Cell>{number(row.total)}</Table.Cell>
+            <Table.Cell>{number(row.positive)}</Table.Cell>
+            <Table.Cell>{number(row.negative)}</Table.Cell>
+            <Table.Cell>{number(row.mixed)}</Table.Cell>
+            <Table.Cell>{number(row.neutral)}</Table.Cell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </Table.Root>
+  );
+}
+
+function Related({
+  data,
+  choose,
+}: {
+  data: KeywordOpinionsPayload;
+  choose: (target: string) => void;
+}) {
+  if (!data.related.length) return <Empty>이 기간에 함께 나온 다른 키워드가 없습니다.</Empty>;
+  return (
+    <Table.Root style={{ whiteSpace: 'nowrap' }}>
+      <Table.Header>
+        <Table.Row>
+          <Table.ColumnHeaderCell>키워드</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>함께 나온 대화·글</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>그 키워드 긍정</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>그 키워드 부정</Table.ColumnHeaderCell>
+          <Table.ColumnHeaderCell>중립·혼합</Table.ColumnHeaderCell>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {data.related.map((row) => (
+          <Table.Row key={row.name}>
+            <Table.RowHeaderCell>
+              <Button
+                type="button"
+                intent="quiet"
+                size="1"
+                onClick={() => choose(row.name)}
+                aria-label={`${row.name} 여론 보기`}
+              >
+                {row.name}
+              </Button>
+            </Table.RowHeaderCell>
+            <Table.Cell>{number(row.together)}</Table.Cell>
+            <Table.Cell>{number(row.positive)}</Table.Cell>
+            <Table.Cell>{number(row.negative)}</Table.Cell>
+            <Table.Cell>{number(row.other)}</Table.Cell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </Table.Root>
+  );
+}
+
+function OpinionList({ records }: { records: KeywordOpinionRecord[] }) {
+  const [shown, setShown] = useState(pageSize);
+  // Clear judgements first, then the newest.
+  const sorted = [...records].sort(
+    (a, b) => Number(b.strength === 'strong') - Number(a.strength === 'strong') || b.at - a.at,
+  );
+  if (!sorted.length) return <Empty>이 기간에 해당하는 의견이 없습니다.</Empty>;
+  return (
+    <Flex direction="column" gap="3">
+      <ul className="keyword-opinion-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {sorted.slice(0, shown).map((record) => (
+          <li
+            key={`${record.source}:${record.id}`}
+            style={{ padding: '10px 0', borderBottom: '1px solid var(--mention-border-subtle)' }}
+          >
+            <Flex direction="column" gap="1">
+              <Flex gap="2" align="center" wrap="wrap">
+                <Sentiment label={record.label} />
+                <Badge color="gray" variant="outline">
+                  {sourceNames[record.source]}
+                </Badge>
+                {record.aspect && record.aspect in opinionAspectNames && (
+                  <Badge color="gray" variant="soft">
+                    {opinionAspectNames[record.aspect as OpinionAspect]}
+                  </Badge>
+                )}
+                {record.strength === 'strong' && (
+                  <Badge color="amber" variant="soft">
+                    뚜렷한 의견
+                  </Badge>
+                )}
+                <Text size="1" color="gray">
+                  {dayLabel(record.day)}
+                </Text>
+              </Flex>
+              <Link to={detailHref(record)}>
+                <Text size="2">{record.summary || '요지 없음'}</Text>
+              </Link>
+            </Flex>
+          </li>
+        ))}
+      </ul>
+      {shown < sorted.length && (
+        <Button type="button" intent="secondary" onClick={() => setShown(shown + pageSize)}>
+          더 보기 ({number(sorted.length - shown)}건 남음)
+        </Button>
+      )}
+    </Flex>
+  );
+}
+
+function Content({
+  data,
+  source,
+  choose,
+}: {
+  data: KeywordOpinionsPayload;
+  source: '' | HourlySource;
+  choose: (target: string) => void;
+}) {
+  const records = data.records.filter((record) => !source || record.source === source);
+  if (!data.target) return <Empty>이 기간에 여론 기록이 없습니다.</Empty>;
+  return (
+    <Flex direction="column" gap="4">
+      <ReportSection card title={`${data.target} 여론`} description="판단 제외는 빠집니다.">
+        {records.length ? (
+          <Tallies records={records} />
+        ) : (
+          <Empty>이 기간에 {data.target} 기록이 없습니다.</Empty>
+        )}
+      </ReportSection>
+      <ReportSection
+        card
+        title="일별 추이"
+        description="막대 위에 마우스를 올리면 그날의 건수가 보입니다."
+      >
+        <Daily records={records} from={data.from} to={data.to} />
+      </ReportSection>
+      <ReportSection card title="주제별 의견" description="단위: 건 · 의견이 무엇에 대한 것인지">
+        <Aspects records={records} />
+      </ReportSection>
+      <ReportSection
+        card
+        title="관련 키워드"
+        description="같은 대화·글에서 함께 평가된 키워드입니다. 이름을 누르면 그 키워드로 바뀝니다. 출처 필터와 상관없이 두 출처를 합산합니다."
+      >
+        <Related data={data} choose={choose} />
+      </ReportSection>
+      <ReportSection card title="주요 의견" description="뚜렷한 의견이 먼저, 그다음 최신 순입니다.">
+        <Tabs.Root defaultValue="negative">
+          <Tabs.List>
+            {stanceTabs.map(({ label, name }) => (
+              <Tabs.Trigger key={label} value={label}>
+                {name} {number(records.filter((record) => record.label === label).length)}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          {stanceTabs.map(({ label }) => (
+            <Tabs.Content key={label} value={label} style={{ paddingTop: 12 }}>
+              <OpinionList records={records.filter((record) => record.label === label)} />
+            </Tabs.Content>
+          ))}
+        </Tabs.Root>
+      </ReportSection>
+    </Flex>
+  );
+}
+
+export default function KeywordOpinions() {
+  const { period, from, to, target, update } = usePeriod();
+  const [source, setSource] = useState<'' | HourlySource>('');
+  const query = useQuery({
+    queryKey: ['keyword-opinions', from, to, target],
+    queryFn: () =>
+      api<KeywordOpinionsPayload>(
+        `/api/keyword-opinions?${new URLSearchParams({ from, to, ...(target ? { target } : {}) })}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+  const shownTarget = target || query.data?.target || '';
+  const choose = (next: string) => {
+    update({ target: next });
+    window.scrollTo({ top: 0 });
+  };
+  return (
+    <>
+      <PageHeader
+        title="키워드 여론"
+        description={`키워드 하나의 여론을 기간별로 모아 봅니다 · ${dayLabel(from)} ~ ${dayLabel(to)}`}
+      />
+      <Flex gap="2" wrap="wrap" align="center" mb="4">
+        <Select.Root
+          value={shownTarget || undefined}
+          onValueChange={(value) => update({ target: value })}
+        >
+          <Select.Trigger aria-label="키워드" placeholder="키워드 선택" />
+          <Select.Content>
+            {(query.data?.targets ?? []).map(({ name, total }) => (
+              <Select.Item key={name} value={name}>
+                {name} ({number(total)})
+              </Select.Item>
+            ))}
+            {shownTarget && !query.data?.targets.some(({ name }) => name === shownTarget) && (
+              <Select.Item value={shownTarget}>{shownTarget} (0)</Select.Item>
+            )}
+          </Select.Content>
+        </Select.Root>
+        <Select.Root
+          value={period}
+          onValueChange={(value) =>
+            update(
+              value === 'custom'
+                ? { period: value, from, to }
+                : { period: value, from: undefined, to: undefined },
+            )
+          }
+        >
+          <Select.Trigger aria-label="기간" />
+          <Select.Content>
+            {periods.map(({ value, label }) => (
+              <Select.Item key={value} value={value}>
+                {label}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        {period === 'custom' && (
+          <>
+            <TextField.Root
+              aria-label="시작일"
+              type="date"
+              value={from}
+              max={to}
+              onChange={(event) => event.target.value && update({ from: event.target.value })}
+            />
+            <Text size="2" color="gray">
+              ~
+            </Text>
+            <TextField.Root
+              aria-label="종료일"
+              type="date"
+              value={to}
+              min={from}
+              max={today()}
+              onChange={(event) => event.target.value && update({ to: event.target.value })}
+            />
+          </>
+        )}
+        <Select.Root
+          value={source || 'all'}
+          onValueChange={(value) => setSource(value === 'all' ? '' : (value as HourlySource))}
+        >
+          <Select.Trigger aria-label="출처">
+            {sources.find(({ value }) => value === source)?.label}
+          </Select.Trigger>
+          <Select.Content>
+            {sources.map(({ value, label }) => (
+              <Select.Item key={label} value={value || 'all'}>
+                {label}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+      </Flex>
+      {query.isPending ? (
+        <Pending />
+      ) : query.isError ? (
+        <Failure error={query.error} retry={query.refetch} />
+      ) : (
+        <Content data={query.data} source={source} choose={choose} />
+      )}
+    </>
+  );
+}
