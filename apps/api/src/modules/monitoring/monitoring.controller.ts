@@ -27,7 +27,13 @@ export class MonitoringController {
   @Get('keyword-opinions') keywordOpinions(@Query() query: Record<string, string>) {
     const day = z.iso.date();
     const input = z
-      .object({ from: day, to: day, target: z.string().max(100).optional() })
+      .object({
+        from: day,
+        to: day,
+        target: z.string().max(100).optional(),
+        sub: z.string().max(200).optional(),
+        q: z.string().max(100).optional(),
+      })
       .refine(({ from, to }) => from <= to, '시작일이 종료일보다 늦습니다.')
       .refine(
         ({ from, to }) => Date.parse(to) - Date.parse(from) <= 366 * 86_400_000,
@@ -36,8 +42,8 @@ export class MonitoringController {
       .safeParse(query);
     if (!input.success)
       throw new AppError(
-        'INVALID_PERIOD',
-        input.error.issues[0]?.message ?? '잘못된 기간입니다.',
+        'INVALID_KEYWORD_QUERY',
+        input.error.issues[0]?.message ?? '기간과 검색 조건을 확인해 주세요.',
         400,
       );
     return this.keywords.read(input.data);

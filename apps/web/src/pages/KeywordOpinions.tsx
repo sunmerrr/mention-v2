@@ -91,7 +91,15 @@ function usePeriod() {
       else merged.delete(key);
     setParams(merged, { replace: true });
   };
-  return { period, from, to, target: params.get('target') ?? '', update };
+  return {
+    period,
+    from,
+    to,
+    target: params.get('target') ?? '',
+    sub: params.get('sub') ?? '',
+    q: params.get('q') ?? '',
+    update,
+  };
 }
 
 function Tallies({ records }: { records: KeywordOpinionRecord[] }) {
@@ -262,6 +270,11 @@ function OpinionList({ records }: { records: KeywordOpinionRecord[] }) {
             <Flex direction="column" gap="1">
               <Flex gap="2" align="center" wrap="wrap">
                 <Sentiment label={record.label} />
+                {record.words.map((word) => (
+                  <Badge key={word} color="indigo" variant="soft">
+                    {word}
+                  </Badge>
+                ))}
                 <Badge color="gray" variant="outline">
                   {sourceNames[record.source]}
                 </Badge>
@@ -306,13 +319,28 @@ function Content({
 }) {
   const records = data.records.filter((record) => !source || record.source === source);
   if (!data.target) return <Empty>이 기간에 여론 기록이 없습니다.</Empty>;
+  const narrowed = [data.sub && `하위 키워드 '${data.sub}'`, data.q && `'${data.q}' 검색`].filter(
+    Boolean,
+  );
   return (
     <Flex direction="column" gap="4">
-      <ReportSection card title={`${data.target} 여론`} description="판단 제외는 빠집니다.">
+      <ReportSection
+        card
+        title={`${data.target} 여론`}
+        description={
+          narrowed.length
+            ? `${narrowed.join(' · ')} 결과 ${number(data.records.length)}건 (${data.target} 전체 ${number(data.unfiltered)}건 중) · 판단 제외는 빠집니다.`
+            : '판단 제외는 빠집니다.'
+        }
+      >
         {records.length ? (
           <Tallies records={records} />
         ) : (
-          <Empty>이 기간에 {data.target} 기록이 없습니다.</Empty>
+          <Empty>
+            {narrowed.length
+              ? '이 조건에 맞는 기록이 없습니다.'
+              : `이 기간에 ${data.target} 기록이 없습니다.`}
+          </Empty>
         )}
       </ReportSection>
       <ReportSection
@@ -353,104 +381,164 @@ function Content({
 }
 
 export default function KeywordOpinions() {
-  const { period, from, to, target, update } = usePeriod();
+  const { period, from, to, target, sub, q, update } = usePeriod();
   const [source, setSource] = useState<'' | HourlySource>('');
   const query = useQuery({
-    queryKey: ['keyword-opinions', from, to, target],
+    queryKey: ['keyword-opinions', from, to, target, sub, q],
     queryFn: () =>
       api<KeywordOpinionsPayload>(
-        `/api/keyword-opinions?${new URLSearchParams({ from, to, ...(target ? { target } : {}) })}`,
+        `/api/keyword-opinions?${new URLSearchParams({
+          from,
+          to,
+          ...(target ? { target } : {}),
+          ...(sub ? { sub } : {}),
+          ...(q ? { q } : {}),
+        })}`,
       ),
     placeholderData: keepPreviousData,
   });
   const shownTarget = target || query.data?.target || '';
+  // A sub-keyword and search words belong to one keyword; a new keyword starts without them.
+  const chooseTarget = (next: string) => update({ target: next, sub: undefined, q: undefined });
   const choose = (next: string) => {
-    update({ target: next });
+    chooseTarget(next);
     window.scrollTo({ top: 0 });
   };
   return (
     <>
       <PageHeader
         title="키워드 여론"
-        description={`키워드 하나의 여론을 기간별로 모아 봅니다 · ${dayLabel(from)} ~ ${dayLabel(to)}`}
+        description={`키워드를 고르고 하위 키워드나 검색어로 좁혀 봅니다 · ${dayLabel(from)} ~ ${dayLabel(to)}`}
       />
-      <Flex gap="2" wrap="wrap" align="center" mb="4">
-        <Select.Root
-          value={shownTarget || undefined}
-          onValueChange={(value) => update({ target: value })}
-        >
-          <Select.Trigger aria-label="키워드" placeholder="키워드 선택" />
-          <Select.Content>
-            {(query.data?.targets ?? []).map(({ name, total }) => (
-              <Select.Item key={name} value={name}>
-                {name} ({number(total)})
-              </Select.Item>
-            ))}
-            {shownTarget && !query.data?.targets.some(({ name }) => name === shownTarget) && (
-              <Select.Item value={shownTarget}>{shownTarget} (0)</Select.Item>
-            )}
-          </Select.Content>
-        </Select.Root>
-        <Select.Root
-          value={period}
-          onValueChange={(value) =>
-            update(
-              value === 'custom'
-                ? { period: value, from, to }
-                : { period: value, from: undefined, to: undefined },
-            )
-          }
-        >
-          <Select.Trigger aria-label="기간" />
-          <Select.Content>
-            {periods.map(({ value, label }) => (
-              <Select.Item key={value} value={value}>
-                {label}
-              </Select.Item>
-            ))}
-          </Select.Content>
-        </Select.Root>
-        {/* The dates are always editable; a preset only fills them, and editing one makes the
-            period a custom one. */}
-        <Flex gap="2" align="center">
-          <TextField.Root
-            aria-label="시작일"
-            type="date"
-            value={from}
-            max={to}
-            onChange={(event) =>
-              event.target.value && update({ period: 'custom', from: event.target.value, to })
-            }
-          />
-          <Text size="2" color="gray">
-            ~
-          </Text>
-          <TextField.Root
-            aria-label="종료일"
-            type="date"
-            value={to}
-            min={from}
-            max={today()}
-            onChange={(event) =>
-              event.target.value && update({ period: 'custom', from, to: event.target.value })
-            }
-          />
+      <Flex direction="column" gap="2" mb="4">
+        <Flex gap="2" wrap="wrap" align="center">
+          <Select.Root value={shownTarget || undefined} onValueChange={chooseTarget}>
+            <Select.Trigger aria-label="키워드" placeholder="키워드 선택" />
+            <Select.Content>
+              {(query.data?.targets ?? []).map(({ name, total }) => (
+                <Select.Item key={name} value={name}>
+                  {name} ({number(total)})
+                </Select.Item>
+              ))}
+              {shownTarget && !query.data?.targets.some(({ name }) => name === shownTarget) && (
+                <Select.Item value={shownTarget}>{shownTarget} (0)</Select.Item>
+              )}
+            </Select.Content>
+          </Select.Root>
+          <Select.Root
+            value={sub || 'all'}
+            onValueChange={(value) => update({ sub: value === 'all' ? undefined : value })}
+            disabled={!query.data?.subKeywords.length && !sub}
+          >
+            <Select.Trigger aria-label="하위 키워드">
+              {sub ? `하위 키워드: ${sub}` : '전체 하위 키워드'}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="all">전체 하위 키워드</Select.Item>
+              {(query.data?.subKeywords ?? []).map(({ name, total }) => (
+                <Select.Item key={name} value={name} disabled={!total && name !== sub}>
+                  {name} ({number(total)})
+                </Select.Item>
+              ))}
+              {sub && !query.data?.subKeywords.some(({ name }) => name === sub) && (
+                <Select.Item value={sub}>{sub}</Select.Item>
+              )}
+            </Select.Content>
+          </Select.Root>
+          <form
+            // Remounted when the search changes elsewhere, so the box shows the search in effect.
+            key={`${shownTarget}\n${q}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const words = String(new FormData(event.currentTarget).get('q') ?? '').trim();
+              update({ q: words || undefined });
+            }}
+          >
+            <Flex gap="2" align="center">
+              <TextField.Root
+                name="q"
+                aria-label="대화·글 내용 검색"
+                placeholder="대화·글 내용 검색"
+                defaultValue={q}
+                maxLength={100}
+              />
+              <Button type="submit" intent="secondary">
+                검색
+              </Button>
+              {(q || sub) && (
+                <Button
+                  type="button"
+                  intent="quiet"
+                  onClick={() => update({ sub: undefined, q: undefined })}
+                >
+                  조건 지우기
+                </Button>
+              )}
+            </Flex>
+          </form>
         </Flex>
-        <Select.Root
-          value={source || 'all'}
-          onValueChange={(value) => setSource(value === 'all' ? '' : (value as HourlySource))}
-        >
-          <Select.Trigger aria-label="출처">
-            {sources.find(({ value }) => value === source)?.label}
-          </Select.Trigger>
-          <Select.Content>
-            {sources.map(({ value, label }) => (
-              <Select.Item key={label} value={value || 'all'}>
-                {label}
-              </Select.Item>
-            ))}
-          </Select.Content>
-        </Select.Root>
+        <Flex gap="2" wrap="wrap" align="center">
+          <Select.Root
+            value={period}
+            onValueChange={(value) =>
+              update(
+                value === 'custom'
+                  ? { period: value, from, to }
+                  : { period: value, from: undefined, to: undefined },
+              )
+            }
+          >
+            <Select.Trigger aria-label="기간" />
+            <Select.Content>
+              {periods.map(({ value, label }) => (
+                <Select.Item key={value} value={value}>
+                  {label}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+          {/* The dates are always editable; a preset only fills them, and editing one makes the
+            period a custom one. */}
+          <Flex gap="2" align="center">
+            <TextField.Root
+              aria-label="시작일"
+              type="date"
+              value={from}
+              max={to}
+              onChange={(event) =>
+                event.target.value && update({ period: 'custom', from: event.target.value, to })
+              }
+            />
+            <Text size="2" color="gray">
+              ~
+            </Text>
+            <TextField.Root
+              aria-label="종료일"
+              type="date"
+              value={to}
+              min={from}
+              max={today()}
+              onChange={(event) =>
+                event.target.value && update({ period: 'custom', from, to: event.target.value })
+              }
+            />
+          </Flex>
+          <Select.Root
+            value={source || 'all'}
+            onValueChange={(value) => setSource(value === 'all' ? '' : (value as HourlySource))}
+          >
+            <Select.Trigger aria-label="출처">
+              {sources.find(({ value }) => value === source)?.label}
+            </Select.Trigger>
+            <Select.Content>
+              {sources.map(({ value, label }) => (
+                <Select.Item key={label} value={value || 'all'}>
+                  {label}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+        </Flex>
       </Flex>
       {query.isPending ? (
         <Pending />

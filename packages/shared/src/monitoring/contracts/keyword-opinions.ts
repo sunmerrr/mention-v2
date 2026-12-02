@@ -14,6 +14,8 @@ export interface KeywordOpinionRecord {
   strength: string | null;
   /** Only stances carry their gist; neutral and unreviewed records are counted, not quoted. */
   summary: string | null;
+  /** The chosen keyword's sub-keywords this conversation or post matched. */
+  words: string[];
 }
 /** Another keyword judged in the same conversations or posts as the chosen one. */
 export interface RelatedKeyword {
@@ -31,8 +33,18 @@ export interface KeywordOpinionsPayload {
   to: string;
   /** The keyword shown; the busiest one when none was asked for. */
   target: string;
+  /** The sub-keyword and the search words the records were narrowed to; empty when not. */
+  sub: string;
+  q: string;
   /** Every keyword with an opinion in the period, busiest first. */
   targets: { name: string; total: number }[];
+  /**
+   * The chosen keyword's sub-keywords from the keyword settings, with how many of its records
+   * in the period matched each, busiest first.
+   */
+  subKeywords: { name: string; total: number }[];
+  /** The chosen keyword's records in the period before the sub-keyword and search narrow them. */
+  unfiltered: number;
   records: KeywordOpinionRecord[];
   related: RelatedKeyword[];
 }
