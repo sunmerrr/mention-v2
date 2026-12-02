@@ -406,28 +406,32 @@ export default function KeywordOpinions() {
             ))}
           </Select.Content>
         </Select.Root>
-        {period === 'custom' && (
-          <>
-            <TextField.Root
-              aria-label="시작일"
-              type="date"
-              value={from}
-              max={to}
-              onChange={(event) => event.target.value && update({ from: event.target.value })}
-            />
-            <Text size="2" color="gray">
-              ~
-            </Text>
-            <TextField.Root
-              aria-label="종료일"
-              type="date"
-              value={to}
-              min={from}
-              max={today()}
-              onChange={(event) => event.target.value && update({ to: event.target.value })}
-            />
-          </>
-        )}
+        {/* The dates are always editable; a preset only fills them, and editing one makes the
+            period a custom one. */}
+        <Flex gap="2" align="center">
+          <TextField.Root
+            aria-label="시작일"
+            type="date"
+            value={from}
+            max={to}
+            onChange={(event) =>
+              event.target.value && update({ period: 'custom', from: event.target.value, to })
+            }
+          />
+          <Text size="2" color="gray">
+            ~
+          </Text>
+          <TextField.Root
+            aria-label="종료일"
+            type="date"
+            value={to}
+            min={from}
+            max={today()}
+            onChange={(event) =>
+              event.target.value && update({ period: 'custom', from, to: event.target.value })
+            }
+          />
+        </Flex>
         <Select.Root
           value={source || 'all'}
           onValueChange={(value) => setSource(value === 'all' ? '' : (value as HourlySource))}
