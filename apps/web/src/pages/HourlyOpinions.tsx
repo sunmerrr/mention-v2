@@ -50,7 +50,8 @@ const readTime = new Intl.DateTimeFormat('ko-KR', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
-const count = (value: number) => `${value.toLocaleString('ko-KR')}건`;
+const number = (value: number) => value.toLocaleString('ko-KR');
+const count = (value: number) => `${number(value)}건`;
 
 function Summary({ label, current, previous }: { label: string; current: Tally; previous: Tally }) {
   const items = [
@@ -175,13 +176,17 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
           <Empty>최근 7일에 해당하는 기록이 없습니다.</Empty>
         )}
       </ReportSection>
-      <ReportSection card title="키워드별 합계" description="최근 7일과 최근 24시간">
+      <ReportSection
+        card
+        title="키워드별 합계"
+        description="단위: 건 · 최근 7일, 마지막 열만 최근 24시간"
+      >
         {keywordRows.length ? (
-          <Table.Root>
+          <Table.Root style={{ whiteSpace: 'nowrap' }}>
             <Table.Header>
               <Table.Row>
                 <Table.ColumnHeaderCell>키워드</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>7일 전체</Table.ColumnHeaderCell>
+                <Table.ColumnHeaderCell>전체</Table.ColumnHeaderCell>
                 <Table.ColumnHeaderCell>긍정</Table.ColumnHeaderCell>
                 <Table.ColumnHeaderCell>부정</Table.ColumnHeaderCell>
                 <Table.ColumnHeaderCell>중립·혼합</Table.ColumnHeaderCell>
@@ -193,12 +198,12 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
               {keywordRows.map(({ name, week, day }) => (
                 <Table.Row key={name}>
                   <Table.RowHeaderCell>{name}</Table.RowHeaderCell>
-                  <Table.Cell>{count(week.total)}</Table.Cell>
-                  <Table.Cell>{count(week.positive)}</Table.Cell>
-                  <Table.Cell>{count(week.negative)}</Table.Cell>
-                  <Table.Cell>{count(week.other)}</Table.Cell>
-                  <Table.Cell>{count(week.unreviewed)}</Table.Cell>
-                  <Table.Cell>{count(day.negative)}</Table.Cell>
+                  <Table.Cell>{number(week.total)}</Table.Cell>
+                  <Table.Cell>{number(week.positive)}</Table.Cell>
+                  <Table.Cell>{number(week.negative)}</Table.Cell>
+                  <Table.Cell>{number(week.other)}</Table.Cell>
+                  <Table.Cell>{number(week.unreviewed)}</Table.Cell>
+                  <Table.Cell>{number(day.negative)}</Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>

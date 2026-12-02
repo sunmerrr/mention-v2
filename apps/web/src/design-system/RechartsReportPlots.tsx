@@ -570,7 +570,8 @@ export function HourlyChart({ data }: { data: HourlyDatum[] }) {
         height={220}
         margin={{ top: 12, bottom: 0, left: 0, right: 8 }}
         data={data}
-        barCategoryGap={1}
+        // On a phone a week of hours is under 2px a bar; gaps would leave only the gaps.
+        barCategoryGap={width < 700 ? 0 : 1}
       >
         <CartesianGrid vertical={false} stroke={gridColor} strokeDasharray="2 4" />
         <XAxis
