@@ -1,4 +1,4 @@
-export const terms = ["포커룰루", "룰루", "루루", "APL", "ㅈPL", "개츠비"];
+export const terms = ["포커룰루", "룰루", "루루", "APL", "ㅈPL", "개츠비", "이대형"];
 const hour = 3600000;
 const day = 24 * hour;
 
