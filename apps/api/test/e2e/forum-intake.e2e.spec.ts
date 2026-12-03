@@ -190,6 +190,31 @@ describe('independent flat forum intake on PostgreSQL', () => {
         .queue.map((p: { id: string }) => p.id)
         .sort(),
     ).toEqual(['201', '202', '203']);
+    // The same post seen on page 1 and again on page 2 is planned once.
+    await app.inject({
+      method: 'POST',
+      url: `${base}/capture`,
+      headers,
+      payload: {
+        eventId: randomUUID(),
+        operation: 'list',
+        page_url: `${url}&page=2`,
+        data: [post('201')],
+      },
+    });
+    const again = await app.inject({
+      method: 'POST',
+      url: `${base}/search/plan`,
+      headers,
+      payload: { url, ids: ['201', '202', '203'] },
+    });
+    expect(
+      again
+        .json()
+        .queue.map((p: { id: string }) => p.id)
+        .sort(),
+    ).toEqual(['201', '202', '203']);
+    expect(again.json().pending_threads).toBe(3);
     expect(
       (
         await app.inject({

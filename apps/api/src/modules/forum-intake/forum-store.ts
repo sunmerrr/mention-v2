@@ -208,9 +208,11 @@ export class ForumStore {
         sql`length(${forumThreads.nativeId}) desc`,
         desc(forumThreads.nativeId),
       );
+    // A post seen on more than one result page (or an earlier run of the search) is planned once.
+    const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
     return {
-      queue: rows.slice(0, 6).map(({ id, url }) => ({ id, url })),
-      pending_threads: rows.filter((row) => !row.capturedAt).length,
+      queue: unique.slice(0, 6).map(({ id, url }) => ({ id, url })),
+      pending_threads: unique.filter((row) => !row.capturedAt).length,
     };
   }
   async capture(principal: CollectorPrincipal, raw: unknown) {
