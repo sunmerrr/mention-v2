@@ -159,6 +159,8 @@ const discovery = z
     (value) => value.url === `https://www.pokergosu.com/free/${value.id}`,
     'Invalid discovery identity',
   );
+/** Search result pages after the first that a collector may read. */
+export const SEARCH_PAGES = ['2', '3'];
 const sourceListUrl = z
   .string()
   .max(600)
@@ -170,11 +172,13 @@ const sourceListUrl = z
       if (u.pathname === '/free') return !u.search;
       if (u.pathname !== '/free/search') return false;
       const keys = [...u.searchParams.keys()];
+      const paged = keys.includes('page');
       if (
-        keys.length !== 2 ||
+        keys.length !== (paged ? 3 : 2) ||
         !keys.includes('s') ||
         !keys.includes('v') ||
-        !['1', '4'].includes(u.searchParams.get('s') || '')
+        !['1', '4'].includes(u.searchParams.get('s') || '') ||
+        (paged && !SEARCH_PAGES.includes(u.searchParams.get('page') || ''))
       )
         return false;
       const term = decodeURIComponent(u.searchParams.get('v') || '');

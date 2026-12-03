@@ -70,12 +70,14 @@ export function monitorSearchUrl(value: unknown): SearchDescriptor {
     parsed = sourceUrl(url, 'INVALID_SEARCH_URL');
   if (parsed.path !== '/free/search') fail('INVALID_SEARCH_URL');
   const query = new URLSearchParams(parsed.query),
-    keys = [...query.keys()];
+    keys = [...query.keys()],
+    paged = keys.includes('page');
   if (
-    keys.length !== 2 ||
+    keys.length !== (paged ? 3 : 2) ||
     !keys.includes('s') ||
     !keys.includes('v') ||
-    !['1', '4'].includes(query.get('s') || '')
+    !['1', '4'].includes(query.get('s') || '') ||
+    (paged && !['2', '3'].includes(query.get('page') || ''))
   )
     fail('INVALID_SEARCH_URL');
   let term: string;

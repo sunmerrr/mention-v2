@@ -8,6 +8,7 @@ import {
   monitorUrl,
   type PokergosuContentCapture,
   pokergosuContentCaptureSchema,
+  SEARCH_PAGES,
   type TrialSnapshot,
   trialRecord,
   trialTransition,
@@ -179,7 +180,11 @@ export class ForumStore {
     if (!input.ids.length) return { queue: [], pending_threads: 0 };
     const matching = and(
       eq(forumDiscoveries.collectorPk, principal.pk),
-      eq(forumDiscoveries.sourceUrl, input.url),
+      // Later result pages of the same search are planned together with the first page.
+      inArray(forumDiscoveries.sourceUrl, [
+        input.url,
+        ...SEARCH_PAGES.map((page) => `${input.url}&page=${page}`),
+      ]),
       inArray(forumDiscoveries.nativeId, input.ids),
       isNull(forumThreads.readError),
     );

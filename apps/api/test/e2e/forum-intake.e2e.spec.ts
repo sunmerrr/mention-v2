@@ -159,6 +159,53 @@ describe('independent flat forum intake on PostgreSQL', () => {
       await c.pool.end();
     }
   });
+  it('plans later search result pages with the first page and rejects pages past three', async () => {
+    const url =
+      'https://www.pokergosu.com/free/search?s=1&v=%25EA%25B0%259C%25EC%25B8%25A0%25EB%25B9%2584';
+    const post = (id: string) => ({ id, url: `https://www.pokergosu.com/free/${id}` });
+    for (const [page_url, id] of [
+      [url, '201'],
+      [`${url}&page=2`, '202'],
+      [`${url}&page=3`, '203'],
+    ] as const)
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `${base}/capture`,
+            headers,
+            payload: { eventId: randomUUID(), operation: 'list', page_url, data: [post(id)] },
+          })
+        ).statusCode,
+      ).toBe(201);
+    const plan = await app.inject({
+      method: 'POST',
+      url: `${base}/search/plan`,
+      headers,
+      payload: { url, ids: ['201', '202', '203'] },
+    });
+    expect(
+      plan
+        .json()
+        .queue.map((p: { id: string }) => p.id)
+        .sort(),
+    ).toEqual(['201', '202', '203']);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `${base}/capture`,
+          headers,
+          payload: {
+            eventId: randomUUID(),
+            operation: 'list',
+            page_url: `${url}&page=4`,
+            data: [post('204')],
+          },
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
   it('rejects invalid coverage and malformed source URLs instead of claiming acceptance', async () => {
     const input = capture();
     const invalid = { ...input, data: { ...input.data, expected_comments: 4 } };

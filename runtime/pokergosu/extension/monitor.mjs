@@ -5,6 +5,9 @@ export const MONITOR_ALARM = "mention-pokergosu-monitor";
 const BOARD = "https://www.pokergosu.com/free";
 const MAX_THREADS = 6;
 const MAX_REQUESTS = 14;
+// Search results are read up to this page; a short page means there is no next one.
+const SEARCH_PAGES = 3;
+const SEARCH_PAGE_SIZE = 20;
 
 // Korea uses UTC+9 year-round. The policy is independent of the Mac timezone.
 export function afterQuietHours(stamp) {
@@ -30,10 +33,11 @@ export function searchDescriptor(value) {
     url.username ||
     url.password ||
     value.length > 600 ||
-    keys.length !== 2 ||
+    keys.length !== (keys.includes("page") ? 3 : 2) ||
     !keys.includes("s") ||
     !keys.includes("v") ||
-    !["1", "4"].includes(url.searchParams.get("s"))
+    !["1", "4"].includes(url.searchParams.get("s")) ||
+    (keys.includes("page") && !["2", "3"].includes(url.searchParams.get("page")))
   )
     throw new Error("INVALID_SEARCH_URL");
   const term = decodeURIComponent(url.searchParams.get("v"));
@@ -229,10 +233,15 @@ export function createMonitor({
   async function acceptList(s, result) {
     if (s.search) {
       if (!Array.isArray(result.data)) throw new Error("BOARD_MARKUP_UNKNOWN");
-      await plan(
-        s,
-        result.data.filter((p) => !p.pinned).map((p) => p.id),
-      );
+      const ids = result.data.filter((p) => !p.pinned).map((p) => p.id);
+      s.searchIds = [...new Set([...(s.searchIds || []), ...ids])];
+      if (s.page < SEARCH_PAGES && result.data.length >= SEARCH_PAGE_SIZE) {
+        s.page++;
+        s.phase = "board";
+        s.nextAt = stepDelay();
+        return;
+      }
+      await plan(s, s.searchIds);
       return;
     }
     if (!Array.isArray(result.data) || !result.data.length)
@@ -450,6 +459,7 @@ export function createMonitor({
       if (s.phase === "board" && s.page === 1 && s.cycleRequests === 0) {
         s.search = null;
         s.searchWarning = null;
+        s.searchIds = [];
         try {
           const { recoverySearch, dailySearch } = await chrome.storage.local.get(["recoverySearch", "dailySearch"]);
           const daily = schedule(dailySearch, now(), random);
@@ -479,7 +489,9 @@ export function createMonitor({
         s.phase === "thread"
           ? s.queue[s.index]?.url
           : s.phase === "board" && s.search
-            ? s.search.url
+            ? s.page > 1
+              ? `${s.search.url}&page=${s.page}`
+              : s.search.url
             : s.phase === "board" && s.page > 1
               ? `${BOARD}?page=${s.page}`
               : BOARD;
@@ -560,6 +572,17 @@ export function createMonitor({
           reason: "BOARD_MARKUP_UNKNOWN",
           finishedAt: now(),
         });
+        if (s.page > 1 && s.searchIds?.length) {
+          try {
+            await plan(s, s.searchIds);
+          } catch {
+            await put(s);
+            await stop("LOCAL_PLAN_FAILED");
+            return;
+          }
+          if (await checkpoint(s)) await arm(s);
+          return;
+        }
         s.searchDisabled = true;
         s.searchFallbackCycle = s.cycle;
         s.searchWarning = "SEARCH_MARKUP_UNKNOWN_USING_BOARD";
