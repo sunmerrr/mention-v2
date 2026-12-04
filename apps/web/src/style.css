@@ -1251,3 +1251,46 @@ fieldset.live-segment {
 .live-count-link strong {
   color: var(--accent-11);
 }
+.live-words {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--mention-space-4);
+  margin-block-start: var(--mention-space-3);
+  align-items: start;
+}
+.live-word-ranking {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.live-word-ranking > li {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--mention-space-2);
+  padding-block: 7px;
+  border-block-end: 1px solid var(--mention-border-subtle);
+}
+.live-word-ranking > li:last-child {
+  border-block-end: 0;
+}
+.live-rank {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.live-word-link {
+  font-weight: 600;
+  color: var(--gray-12);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.live-word-link:hover {
+  color: var(--accent-11);
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  .live-words {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

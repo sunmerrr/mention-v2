@@ -20,3 +20,18 @@ export interface HourlyOpinionsPayload {
   readAt: number;
   counts: HourlyCount[];
 }
+
+export const hourlyWordPeriods = ['24h', '7d'] as const;
+export type HourlyWordPeriod = (typeof hourlyWordPeriods)[number];
+/** How many records of one source mentioned a word in the period; target '' is every keyword. */
+export interface HourlyWord {
+  period: HourlyWordPeriod;
+  source: HourlySource;
+  target: string;
+  word: string;
+  count: number;
+}
+export interface HourlyWordsPayload {
+  readAt: number;
+  words: HourlyWord[];
+}

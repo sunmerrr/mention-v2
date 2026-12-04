@@ -10,6 +10,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { CorrectionDto } from './dto/correction.dto.js';
 import { MonitoringListDto, MonitoringScopeDto } from './dto/monitoring-query.dto.js';
 import { HourlyOpinions } from './hourly-opinions.js';
+import { HourlyWords } from './hourly-words.js';
 import { KeywordOpinions } from './keyword-opinions.js';
 import { MonitoringService } from './monitoring.service.js';
 import { isLocalRequest, mutationScope, requestOriginScope } from './mutation-scope.js';
@@ -19,10 +20,14 @@ export class MonitoringController {
   constructor(
     private readonly monitoring: MonitoringService,
     private readonly hourly: HourlyOpinions,
+    private readonly hourlyWords: HourlyWords,
     private readonly keywords: KeywordOpinions,
   ) {}
   @Get('hourly') hourlyOpinions() {
     return this.hourly.read();
+  }
+  @Get('hourly/words') hourlyMentionedWords() {
+    return this.hourlyWords.read();
   }
   @Get('keyword-opinions') keywordOpinions(@Query() query: Record<string, string>) {
     const day = z.iso.date();

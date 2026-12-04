@@ -13,6 +13,7 @@ import { ContextExport } from './context-export.js';
 import { EpisodeEdits } from './episode-edits.js';
 import { GuideRepository } from './guide.repository.js';
 import { HourlyOpinions } from './hourly-opinions.js';
+import { HourlyWords } from './hourly-words.js';
 import { KeywordOpinions } from './keyword-opinions.js';
 import { ManualConversations } from './manual-conversations.js';
 import { MessageTimeline } from './message-timeline.js';
@@ -49,6 +50,7 @@ import { TimelineTrends } from './timeline-trends.js';
     AliasesRepository,
     EpisodeEdits,
     HourlyOpinions,
+    HourlyWords,
     KeywordOpinions,
   ],
   exports: [
@@ -61,6 +63,7 @@ import { TimelineTrends } from './timeline-trends.js';
     BriefingRepository,
     CampaignRegistry,
     HourlyOpinions,
+    HourlyWords,
     KeywordOpinions,
   ],
 })

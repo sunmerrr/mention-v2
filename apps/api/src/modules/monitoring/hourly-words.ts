@@ -1,0 +1,159 @@
+import type {
+  HourlySource,
+  HourlyWord,
+  HourlyWordPeriod,
+  HourlyWordsPayload,
+} from '@app/shared/monitoring/contracts/hourly';
+import { hourlyLabels } from '@app/shared/monitoring/contracts/hourly';
+import { sharedPolicy } from '@app/shared/monitoring/contracts/keyword-policy';
+import { forumKeywordIdentity } from '@app/shared/monitoring/domain/forum-topics';
+import { relatedKeywords } from '@app/shared/monitoring/domain/related-keywords';
+import { Inject, Injectable } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
+import {
+  evidenceClassifications,
+  evidenceConversations,
+  forumPosts,
+  monitoringSettings,
+} from '../../db/schema.js';
+import { EvidenceRepository } from '../evidence/evidence.repository.js';
+
+const periods: Record<HourlyWordPeriod, number> = { '24h': 24 * 3_600_000, '7d': 7 * 86_400_000 };
+/** Words per period, source and keyword; a cloud cannot show more than this anyway. */
+const perCloud = 60;
+const cacheMs = 60_000;
+
+export type WordRecord = { source: HourlySource; at: number; targets: string[]; text: string };
+type Group = { name: string; keywords: string[] };
+
+/** Every spelling of a keyword's own name, so its cloud shows what is said around it. */
+function seeds(groups: Group[]) {
+  return groups.map(
+    ({ name, keywords }) =>
+      [
+        name,
+        new Set(
+          [name, ...keywords].flatMap((word) => [
+            forumKeywordIdentity(word),
+            ...relatedKeywords(word),
+          ]),
+        ),
+      ] as const,
+  );
+}
+
+/**
+ * Counts each word once per record: a Kakao conversation or a PokerGosu post. A record counts
+ * toward its classified keywords and toward every keyword (''), which leaves out all the
+ * keywords' own names.
+ */
+export function countHourlyWords(records: WordRecord[], groups: Group[], now: number) {
+  const own = new Map(seeds(groups));
+  const all = new Set([...own.values()].flatMap((words) => [...words]));
+  const counts = new Map<string, number>();
+  for (const { source, at, targets, text } of records) {
+    const words = [...relatedKeywords(text)];
+    for (const [period, span] of Object.entries(periods) as [HourlyWordPeriod, number][]) {
+      if (at < now - span) continue;
+      for (const target of ['', ...new Set(targets)]) {
+        const skip = target ? (own.get(target) ?? new Set<string>()) : all;
+        for (const word of words) {
+          if (skip.has(word) || skip.has(forumKeywordIdentity(word))) continue;
+          const key = JSON.stringify([period, source, target, word]);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  const clouds = new Map<string, HourlyWord[]>();
+  for (const [key, count] of counts) {
+    // One mention is noise, not a topic.
+    if (count < 2) continue;
+    const [period, source, target, word] = JSON.parse(key) as [
+      HourlyWordPeriod,
+      HourlySource,
+      string,
+      string,
+    ];
+    const cloud = `${period}\u0000${source}\u0000${target}`;
+    clouds.set(cloud, [...(clouds.get(cloud) ?? []), { period, source, target, word, count }]);
+  }
+  return [...clouds.values()].flatMap((words) =>
+    words
+      .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word, 'ko'))
+      .slice(0, perCloud),
+  );
+}
+
+/** Words said around each keyword in the last 24 hours and 7 days, read at most once a minute. */
+@Injectable()
+export class HourlyWords {
+  private cached?: { at: number; payload: Promise<HourlyWordsPayload> };
+  constructor(
+    @Inject(EvidenceRepository) private readonly evidence: Pick<EvidenceRepository, 'db'>,
+  ) {}
+  read(now = Date.now()) {
+    if (!this.cached || now - this.cached.at >= cacheMs) {
+      const payload = this.load(now);
+      this.cached = { at: now, payload };
+      payload.catch(() => {
+        if (this.cached?.payload === payload) this.cached = undefined;
+      });
+    }
+    return this.cached.payload;
+  }
+  private async load(now: number): Promise<HourlyWordsPayload> {
+    const start = new Date(now - periods['7d']).toISOString();
+    const labels = sql.join(
+      hourlyLabels.map((label) => sql`${label}`),
+      sql`,`,
+    );
+    const [settings] = await this.evidence.db
+      .select({ value: monitoringSettings.value })
+      .from(monitoringSettings)
+      .where(eq(monitoringSettings.key, 'keywords'));
+    const groups = settings ? sharedPolicy(settings.value).keyword_groups : [];
+    const { rows: kakao } = await this.evidence.db.execute<{
+      at: string;
+      targets: string[];
+      text: string | null;
+    }>(sql`
+      select extract(epoch from max(k.occurred_at)) * 1000 as at,
+        array_agg(distinct k.target) as targets,
+        (select string_agg(m->>'text', E'\n')
+           from jsonb_array_elements(c.detail->'messages') m
+          where coalesce((m->>'own')::boolean, false) = false
+            and coalesce((m->>'background')::boolean, false) = false) as text
+      from ${evidenceClassifications} k
+      join ${evidenceConversations} c on c.pk = k.conversation_pk and c.active
+      where k.occurred_at >= ${start}::timestamptz and k.label in (${labels})
+      group by c.pk`);
+    const { rows: forum } = await this.evidence.db.execute<{
+      at: string;
+      targets: string[];
+      text: string;
+    }>(sql`
+      select extract(epoch from (p.published at time zone 'Asia/Seoul')) * 1000 as at,
+        array_agg(distinct e->>'target') as targets, p.search_text as text
+      from (
+        select f.pk, f.evaluations, f.search_text,
+          replace(f.detail->'post'->>'publishedAt', '.', '-')::timestamp as published
+        from ${forumPosts} f
+        where f.evaluations is not null
+          and f.detail->'post'->>'publishedAt' ~ '^\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2}:\\d{2}$'
+      ) p, jsonb_array_elements(p.evaluations) e
+      where p.published >= (${start}::timestamptz at time zone 'Asia/Seoul')
+        and e->>'label' in (${labels})
+      group by p.pk, p.published, p.search_text`);
+    const records: WordRecord[] = [
+      ...kakao.map((row) => ({ ...row, source: 'kakao' as const })),
+      ...forum.map((row) => ({ ...row, source: 'pokergosu' as const })),
+    ].map(({ source, at, targets, text }) => ({
+      source,
+      at: Number(at),
+      targets,
+      text: text ?? '',
+    }));
+    return { readAt: now, words: countHourlyWords(records, groups, now) };
+  }
+}

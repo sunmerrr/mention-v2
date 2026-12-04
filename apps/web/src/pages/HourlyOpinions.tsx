@@ -2,10 +2,12 @@ import type {
   HourlyCount,
   HourlyOpinionsPayload,
   HourlySource,
+  HourlyWordPeriod,
+  HourlyWordsPayload,
 } from '@app/shared/monitoring/contracts/hourly';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Failure, Pending } from '../components/ui';
 import {
   Badge,
@@ -13,9 +15,11 @@ import {
   Flex,
   type HourlyDatum,
   HourlyPlot,
+  KeywordWordCloud,
   PageHeader,
   ReportSection,
-  Select,
+  RouteTabs,
+  TabNav,
   Text,
 } from '../design-system';
 import { relatedHref, useMenuOrigin } from '../navigation';
@@ -169,13 +173,123 @@ function KeywordBar({ tally }: { tally: Tally }) {
   );
 }
 
+const wordPeriods: { value: HourlyWordPeriod; label: string; days: number }[] = [
+  { value: '24h', label: '최근 24시간', days: 1 },
+  { value: '7d', label: '최근 7일', days: 7 },
+];
+const shownWords = 40;
+const koreanDay = (time: number) => new Date(time + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** Words said around the keyword; each opens the conversations or posts that said it. */
+function MentionedWords({ scope }: { scope: Scope }) {
+  const origin = useMenuOrigin();
+  const [period, setPeriod] = useState<HourlyWordPeriod>('24h');
+  const query = useQuery({
+    queryKey: ['hourly-words'],
+    queryFn: () => api<HourlyWordsPayload>('/api/hourly/words'),
+    refetchInterval: refreshMs,
+    placeholderData: keepPreviousData,
+  });
+  const merged = new Map<string, { kakao: number; pokergosu: number }>();
+  for (const row of query.data?.words ?? [])
+    if (
+      row.period === period &&
+      row.target === scope.target &&
+      (!scope.source || row.source === scope.source)
+    ) {
+      const counts = merged.get(row.word) ?? { kakao: 0, pokergosu: 0 };
+      counts[row.source] += row.count;
+      merged.set(row.word, counts);
+    }
+  const readAt = query.data?.readAt ?? Date.now();
+  const days = wordPeriods.find(({ value }) => value === period)?.days ?? 1;
+  const from = koreanDay(readAt - (days - 1) * 86_400_000),
+    through = koreanDay(readAt);
+  const rows = [...merged]
+    .map(([name, counts]) => {
+      const list = counts.pokergosu > counts.kakao ? 'pokergosu' : 'kakao';
+      const filters = new URLSearchParams({
+        ...(scope.target ? { target: scope.target } : {}),
+        q: name,
+        from,
+        through,
+      });
+      return {
+        name,
+        total: counts.kakao + counts.pokergosu,
+        href: relatedHref(`${list === 'kakao' ? '/conversations' : '/posts'}?${filters}`, origin),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ko'))
+    .slice(0, shownWords);
+  return (
+    <ReportSection
+      card
+      title="많이 언급된 말"
+      description={`${scope.target || '등록된 키워드'}가 나온 대화·글에서 2건 이상 나온 단어 · 단어를 누르면 그 말이 나온 대화나 글이 열립니다`}
+    >
+      <fieldset className="live-segment" aria-label="기간">
+        {wordPeriods.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={period === value}
+            onClick={() => setPeriod(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+      {query.isPending ? (
+        <Pending />
+      ) : query.isError ? (
+        <Failure error={query.error} retry={query.refetch} />
+      ) : rows.length ? (
+        <div className="live-words">
+          <KeywordWordCloud rows={rows} />
+          <ol className="live-word-ranking">
+            {rows.slice(0, 10).map(({ name, total, href }, index) => (
+              <li key={name}>
+                <Text size="2" color="gray" className="live-rank">
+                  {index + 1}
+                </Text>
+                <Link to={href} className="live-word-link">
+                  {name}
+                </Link>
+                <Text size="2" color="gray">
+                  {count(total)}
+                </Text>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <Empty>
+          {period === '24h' ? '최근 24시간' : '최근 7일'}에 2건 이상 나온 단어가 없습니다.
+        </Empty>
+      )}
+    </ReportSection>
+  );
+}
+
 function Content({ data }: { data: HourlyOpinionsPayload }) {
-  const [target, setTarget] = useState('');
+  const [params] = useSearchParams();
   const [source, setSource] = useState<'' | HourlySource>('');
   const [stancesOnly, setStancesOnly] = useState(false);
-  const targets = [...new Set(data.counts.map((row) => row.target))].sort((a, b) =>
-    a.localeCompare(b, 'ko'),
+  const totals = new Map<string, number>();
+  for (const row of data.counts) totals.set(row.target, (totals.get(row.target) ?? 0) + row.count);
+  const targets = [...totals.keys()].sort(
+    (a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b, 'ko'),
   );
+  const requested = params.get('target') ?? '';
+  const target = targets.includes(requested) ? requested : '';
+  const tabHref = (name: string) => {
+    const next = new URLSearchParams(params);
+    if (name) next.set('target', name);
+    else next.delete('target');
+    const search = next.toString();
+    return search ? `/live?${search}` : '/live';
+  };
   const scoped = data.counts.filter(
     (row) => (!source || row.source === source) && (!target || row.target === target),
   );
@@ -225,25 +339,21 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
         }
       return { name, week, day };
     })
-    .filter(({ week }) => week.total > 0)
+    .filter(({ name, week }) => week.total > 0 && (!target || name === target))
     .sort((a, b) => b.week.total - a.week.total);
   return (
     <Flex direction="column" gap="4">
+      <RouteTabs label="키워드별 실시간 여론" segmented>
+        <TabNav.Link active={!target} asChild>
+          <Link to={tabHref('')}>전체</Link>
+        </TabNav.Link>
+        {targets.map((name) => (
+          <TabNav.Link key={name} active={name === target} asChild>
+            <Link to={tabHref(name)}>{name}</Link>
+          </TabNav.Link>
+        ))}
+      </RouteTabs>
       <Flex gap="3" wrap="wrap" align="center">
-        <Select.Root
-          value={target || 'all'}
-          onValueChange={(value) => setTarget(value === 'all' ? '' : value)}
-        >
-          <Select.Trigger aria-label="키워드">{target || '전체 키워드'}</Select.Trigger>
-          <Select.Content>
-            <Select.Item value="all">전체 키워드</Select.Item>
-            {targets.map((name) => (
-              <Select.Item key={name} value={name}>
-                {name}
-              </Select.Item>
-            ))}
-          </Select.Content>
-        </Select.Root>
         <fieldset className="live-segment" aria-label="출처">
           {sources.map(({ value, label }) => (
             <button
@@ -258,6 +368,7 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
         </fieldset>
       </Flex>
       <Summary current={recent} previous={previous} scope={{ target, source }} days={recentDays} />
+      <MentionedWords scope={{ target, source }} />
       <ReportSection
         card
         title="시간별 여론"
