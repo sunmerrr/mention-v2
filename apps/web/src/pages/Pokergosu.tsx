@@ -447,7 +447,7 @@ function PostList() {
                           {post.publishedAt || '작성 시각 미확인'}
                         </Text>
                         <Text as="p" size="2" className="preview-copy" mt="2">
-                          {post.excerpt || '텍스트 본문 없음'}
+                          {post.excerpt || '글자 없이 이미지·첨부만 올린 글'}
                         </Text>
                         {postOpinions(post, filters.target).map((opinion) =>
                           opinion.summary ? (
@@ -668,7 +668,7 @@ function PostDetail({ id }: { id: string }) {
               <Text as="p" size="3" className="message-copy board-body">
                 {data.formattedBody ||
                   data.body ||
-                  '저장된 텍스트 본문이 없습니다. 이미지 내용은 해석하지 않습니다.'}
+                  '글자 없이 이미지·첨부만 올린 글입니다. 이미지 내용은 해석하지 않습니다.'}
               </Text>
               <ImageGallery images={data.images} skipped={data.imagesSkipped} postId={id} />
             </article>
