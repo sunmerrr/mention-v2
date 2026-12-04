@@ -1294,3 +1294,6 @@ fieldset.live-segment {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.live-words .ds-keyword-cloud {
+  grid-area: auto;
+}
