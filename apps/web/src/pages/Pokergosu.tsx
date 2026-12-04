@@ -107,8 +107,7 @@ function CapturedImage({ image, postId }: { image: PokergosuImage; postId: strin
             </Text>
           )}
           <Text size="1" color="gray">
-            처음 볼 때만 외부에서 다운로드 · 이후 보관된 이미지 표시 · 수집 당시와 이미지가 달라질
-            수 있습니다.
+            수집 당시와 이미지가 달라질 수 있습니다.
           </Text>
         </Flex>
       )}

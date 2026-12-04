@@ -358,9 +358,6 @@ export default function Catalog() {
             <Button intent="secondary" disabled>
               이미지 불러오기
             </Button>
-            <Text as="p" size="1" color="gray" mt="2">
-              처음 볼 때만 외부 다운로드 · 이후 로컬 보관
-            </Text>
           </div>
           <figure className="ds-source-image">
             <img
