@@ -22,6 +22,16 @@ const periods: Record<HourlyWordPeriod, number> = { '24h': 24 * 3_600_000, '7d':
 /** Words per period, source and keyword; a cloud cannot show more than this anyway. */
 const perCloud = 60;
 const cacheMs = 60_000;
+/** Filler that the shared related-word rules keep but that says nothing in a cloud. */
+const filler = new Set(
+  `제가 내가 니가 너가 가서 갑자기 아니면 그래 그래요 에서 들어가서 등하면 굳이 정도 시간
+  하면 해도 해야 하고 하는데 했는데 있는 없는 되는 같은 같아 같아요 있어 없어 있음 없음
+  어제 오늘 내일 지금 이제 이거 그거 저거 근데 다들 거기 여기 저기 언제 뭐가 뭔데 왜케
+  아까 이따 많이 너무 진짜 정말 완전 그냥 혹시 이렇게 그렇게 저렇게 어떻게 하나 둘이
+  보고 봐도 봤는데 해서 하러 해요 했어요 했음 할게 할때 하는거 하는데요 좋아 좋은 좋네`.split(
+    /\s+/,
+  ),
+);
 
 export type WordRecord = { source: HourlySource; at: number; targets: string[]; text: string };
 type Group = { name: string; keywords: string[] };
@@ -58,7 +68,7 @@ export function countHourlyWords(records: WordRecord[], groups: Group[], now: nu
       for (const target of ['', ...new Set(targets)]) {
         const skip = target ? (own.get(target) ?? new Set<string>()) : all;
         for (const word of words) {
-          if (skip.has(word) || skip.has(forumKeywordIdentity(word))) continue;
+          if (filler.has(word) || skip.has(word) || skip.has(forumKeywordIdentity(word))) continue;
           const key = JSON.stringify([period, source, target, word]);
           counts.set(key, (counts.get(key) ?? 0) + 1);
         }
