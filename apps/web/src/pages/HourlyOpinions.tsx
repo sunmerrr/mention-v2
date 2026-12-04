@@ -5,6 +5,7 @@ import type {
 } from '@app/shared/monitoring/contracts/hourly';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Empty, Failure, Pending } from '../components/ui';
 import {
   Badge,
@@ -17,6 +18,7 @@ import {
   Select,
   Text,
 } from '../design-system';
+import { relatedHref, useMenuOrigin } from '../navigation';
 import { api } from '../queries';
 
 const refreshMs = 60_000;
@@ -62,13 +64,46 @@ const tones = [
 ] as const;
 type ToneKey = (typeof tones)[number]['key'];
 
+type Scope = { target: string; source: '' | HourlySource };
+/** The classified records behind a count; evidence pages work in whole Korean days. */
+function evidenceHref(
+  origin: string,
+  scope: Scope,
+  label: 'positive' | 'negative',
+  [from, through]: [string, string],
+) {
+  return relatedHref(
+    `/evidence?${new URLSearchParams({
+      target: scope.target,
+      label,
+      from,
+      through,
+      ...(scope.source ? { source: scope.source } : {}),
+    })}`,
+    origin,
+  );
+}
+const isStance = (key: ToneKey): key is 'positive' | 'negative' =>
+  key === 'positive' || key === 'negative';
+
 /** Rising negatives and falling positives are the moves worth noticing. */
 function changeTone(key: ToneKey, change: number) {
   if (!change || key === 'other' || key === 'unreviewed') return undefined;
   return (key === 'negative') === change > 0 ? 'worse' : 'better';
 }
 
-function Summary({ current, previous }: { current: Tally; previous: Tally }) {
+function Summary({
+  current,
+  previous,
+  scope,
+  days,
+}: {
+  current: Tally;
+  previous: Tally;
+  scope: Scope;
+  days: [string, string];
+}) {
+  const origin = useMenuOrigin();
   const share = current.total ? Math.round((current.negative / current.total) * 100) : 0;
   return (
     <ReportSection
@@ -96,6 +131,11 @@ function Summary({ current, previous }: { current: Tally; previous: Tally }) {
                   ? '앞 24시간과 같음'
                   : `앞 24시간보다 ${change > 0 ? '▲' : '▼'} ${number(Math.abs(change))}`}
               </Text>
+              {isStance(key) && current[key] > 0 && (
+                <Link className="live-evidence" to={evidenceHref(origin, scope, key, days)}>
+                  근거 보기 →
+                </Link>
+              )}
             </li>
           );
         })}
@@ -169,6 +209,10 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
     }, emptyTally());
   const recent = sum(chart.slice(-24)),
     previous = sum(chart.slice(-48, -24));
+  const origin = useMenuOrigin();
+  const day = (hour: string | undefined) => (hour ?? '').slice(0, 10);
+  const weekDays: [string, string] = [day(hours[0]), day(hours.at(-1))];
+  const recentDays: [string, string] = [day(hours.at(-24) ?? hours[0]), day(hours.at(-1))];
   const keywordRows = targets
     .map((name) => {
       const week = emptyTally(),
@@ -213,7 +257,7 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
           ))}
         </fieldset>
       </Flex>
-      <Summary current={recent} previous={previous} />
+      <Summary current={recent} previous={previous} scope={{ target, source }} days={recentDays} />
       <ReportSection
         card
         title="시간별 여론"
@@ -254,12 +298,29 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
                 </div>
                 <KeywordBar tally={week} />
                 <div className="live-keyword-counts">
-                  {tones.map(({ key, name: label, tone }) => (
-                    <Text key={key} size="2" data-tone={tone} className="live-tone">
-                      <span className="live-dot" aria-hidden="true" />
-                      {label} <strong>{number(week[key])}</strong>
-                    </Text>
-                  ))}
+                  {tones.map(({ key, name: label, tone }) => {
+                    const inner = (
+                      <>
+                        <span className="live-dot" aria-hidden="true" />
+                        {label} <strong>{number(week[key])}</strong>
+                      </>
+                    );
+                    return isStance(key) && week[key] > 0 ? (
+                      <Link
+                        key={key}
+                        to={evidenceHref(origin, { target: name, source }, key, weekDays)}
+                        data-tone={tone}
+                        className="live-tone live-count-link"
+                        title={`${name} ${label} 근거 보기`}
+                      >
+                        {inner}
+                      </Link>
+                    ) : (
+                      <Text key={key} size="2" data-tone={tone} className="live-tone">
+                        {inner}
+                      </Text>
+                    );
+                  })}
                   {day.negative > 0 && (
                     <Badge color="red" variant="soft">
                       24시간 부정 {number(day.negative)}

@@ -92,8 +92,8 @@ export default function Evidence() {
   return (
     <>
       <PageHeader
-        title={`${target} 지난주 ${stance} 의견`}
-        description={`${shortDay(from)} ~ ${shortDay(through)} · ${target}에 대해 ${stance}으로 분류된 카톡 대화와 포커고수 게시글입니다.`}
+        title={`${target || '전체 키워드'} ${stance} 의견`}
+        description={`${from === through ? shortDay(from) : `${shortDay(from)} ~ ${shortDay(through)}`} · ${target ? `${target}에 대해 ` : ''}${stance}으로 분류된 카톡 대화와 포커고수 게시글입니다.`}
       />
       <Card className="section-card">
         <Tabs.Root value={tab} onValueChange={select}>
