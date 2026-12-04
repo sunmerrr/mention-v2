@@ -45,6 +45,7 @@ export const workspaceActions = [
   'mention-correction',
   'feedback-review',
   'conversation-from-messages',
+  'forum-reindex',
 ] as const;
 export type WorkspaceAction = (typeof workspaceActions)[number];
 export const localActions = new Set<WorkspaceAction>([
@@ -55,6 +56,7 @@ export const localActions = new Set<WorkspaceAction>([
   'backup-verify',
   'campaign-send',
   'conversation-from-messages',
+  'forum-reindex',
 ]);
 export interface WorkspacePort {
   request(path: string, input?: unknown, local?: boolean): Promise<unknown>;

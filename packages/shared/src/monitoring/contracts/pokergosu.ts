@@ -91,6 +91,8 @@ export interface PokergosuComment {
   keywords: string[];
   /** The comment this one replies to; null or absent for a top-level comment. */
   parentId?: string | null;
+  /** Author and time were read from the comment's header line; signatures keep the captured blanks. */
+  bylineRecovered?: boolean;
 }
 export interface PokergosuDetail {
   evaluations?: ForumEvaluation[];
@@ -170,6 +172,7 @@ export const pokergosuDetailSchema = z.object({
       hasMedia: z.boolean(),
       keywords: z.array(z.string()),
       parentId: z.string().nullable().optional(),
+      bylineRecovered: z.boolean().optional(),
     }),
   ),
   commentsLimited: z.boolean(),

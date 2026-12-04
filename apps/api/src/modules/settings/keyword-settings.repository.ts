@@ -188,6 +188,27 @@ export class KeywordSettingsRepository {
     };
     return transaction ? save(transaction) : this.db.transaction(save);
   }
+  /** Re-reads every stored PokerGosu capture at the current revision; human reviews are kept. */
+  async queueForumReindex() {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(271816,1)`);
+      const [row] = await tx
+        .select({ revision: monitoringSettings.revision })
+        .from(monitoringSettings)
+        .where(eq(monitoringSettings.key, 'keywords'));
+      if (!row)
+        throw new AppError('SETTINGS_NOT_READY', '키워드 설정 이전이 완료되지 않았습니다.', 503);
+      await tx
+        .insert(monitoringJobs)
+        .values({ kind: 'forum-reindex', revision: row.revision })
+        .onConflictDoUpdate({
+          target: [monitoringJobs.kind, monitoringJobs.revision],
+          set: { state: 'queued', payload: {}, updated: 0, errorCode: null, finishedAt: null },
+        });
+      await tx.execute(sql`select pg_notify('mention_keyword_reindex','')`);
+      return { ok: true, forum_processing: { state: 'queued', revision: row.revision } };
+    });
+  }
   async check(value: Record<string, unknown>) {
     const saved = await this.policy();
     const words = z

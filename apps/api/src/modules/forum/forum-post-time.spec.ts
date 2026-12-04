@@ -85,3 +85,47 @@ describe('forum line breaks', () => {
     expect(forumSignature(lined, 'apl', policy)).toBe(forumSignature(plain, 'apl', policy));
   });
 });
+
+describe('forum comment byline', () => {
+  it('shows the author and time from the header line without changing the review signature', async () => {
+    const { commentByline, forumDetail, forumSignature } = await import('./forum-evidence.js');
+    const { pokergosuRawThreadSchema } = await import('@app/shared');
+    expect(commentByline('둘리2026.12.04 15:17:56 @딥컷 답글달기')).toEqual({
+      author: '둘리',
+      publishedAt: '2026.12.04 15:17:56',
+    });
+    expect(commentByline('답글달기')).toBeNull();
+    const policy = {
+      version: 1 as const,
+      keywords: ['APL'],
+      keyword_groups: [{ id: 'apl', name: 'APL', kind: 'event' as const, keywords: ['APL'] }],
+      sources: { kakao: { disabled: [] }, pokergosu: { disabled: [] } },
+    };
+    const base = {
+      id: '100465034',
+      url: 'https://www.pokergosu.com/free/100465034',
+      title: '제목',
+      body: 'APL 본문',
+      images: [],
+      comments: [{ id: '1', text: '축하해', images: [] }],
+      comment_coverage: 'unknown',
+      expected_comments: null,
+      unavailable_comments: null,
+    };
+    const blank = forumDetail(pokergosuRawThreadSchema.parse(base), 1, policy);
+    const lined = forumDetail(
+      pokergosuRawThreadSchema.parse({
+        ...base,
+        comments: [{ ...base.comments[0], metadata_text: '딥컷2026.12.04 15:17:10 답글달기' }],
+      }),
+      1,
+      policy,
+    );
+    expect(lined.comments[0]).toMatchObject({
+      author: '딥컷',
+      publishedAt: '2026.12.04 15:17:10',
+    });
+    expect(blank.comments[0]?.author).toBe('');
+    expect(forumSignature(lined, 'apl', policy)).toBe(forumSignature(blank, 'apl', policy));
+  });
+});

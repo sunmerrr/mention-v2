@@ -114,6 +114,7 @@ export class MonitoringService {
       if (action === 'bookmark-save') return this.bookmarks.save(input);
       if (action === 'bookmark-archive') return this.bookmarks.archive(input);
       if (action === 'conversation-from-messages') return this.manualConversations.create(input);
+      if (action === 'forum-reindex') return this.settings.queueForumReindex();
     }
     const result = await this.repository.write(`/api/actions/${action}`, input, scope);
     void this.projection.requestRefresh().catch(() => {});

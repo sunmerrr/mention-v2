@@ -31,6 +31,13 @@ export function metadataByline(text: string) {
   return found?.[1] && author ? { publishedAt: found[1], author } : null;
 }
 
+/** A comment's header line, e.g. `둘리2026.12.04 15:17:56 @딥컷 답글달기`. */
+export function commentByline(text: string) {
+  const found = /^(.{1,60}?)(\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2})/.exec(text.trim());
+  const author = found?.[1]?.trim();
+  return found?.[2] && author ? { publishedAt: found[2], author } : null;
+}
+
 /** Preserve the old public DTO contract; raw inbox retains every captured comment. */
 export function forumDetail(
   raw: PokergosuRawThread,
@@ -39,18 +46,23 @@ export function forumDetail(
 ): PokergosuDetail {
   const words = sourceKeywords(policy, 'pokergosu');
   const own = keywordMatches(`${raw.title}\n${raw.body}`, words);
-  const comments = raw.comments.map((c) => ({
-    id: c.id,
-    author: c.author,
-    publishedAt: c.published_at || null,
-    text: c.text,
-    ...(c.formatted_text ? { formattedText: c.formatted_text } : {}),
-    hasMedia: c.has_media,
-    images: c.images.map(image),
-    imagesSkipped: c.images_skipped,
-    keywords: keywordMatches(c.text, words),
-    parentId: c.parent_id ?? null,
-  }));
+  const comments = raw.comments.map((c) => {
+    // The collector leaves comment author and time blank; the header line still carries both.
+    const byline = !c.author && !c.published_at ? commentByline(c.metadata_text) : null;
+    return {
+      id: c.id,
+      author: c.author || byline?.author || '',
+      publishedAt: c.published_at || byline?.publishedAt || null,
+      ...(byline ? { bylineRecovered: true } : {}),
+      text: c.text,
+      ...(c.formatted_text ? { formattedText: c.formatted_text } : {}),
+      hasMedia: c.has_media,
+      images: c.images.map(image),
+      imagesSkipped: c.images_skipped,
+      keywords: keywordMatches(c.text, words),
+      parentId: c.parent_id ?? null,
+    };
+  });
   const keywords = [...new Set([...own, ...comments.flatMap((c) => c.keywords)])].sort();
   // Some captures leave the post's author and time empty; the header line still carries both.
   const byline = raw.author && raw.published_at ? null : metadataByline(raw.metadata_text);
@@ -94,7 +106,14 @@ export function forumSignature(detail: PokergosuDetail, targetId: string, policy
     detail.post.publishedAt,
     detail.body,
     detail.images.map((i) => i.url),
-    detail.comments.map((c) => [c.id, c.author, c.publishedAt, c.text, c.images.map((i) => i.url)]),
+    // Recovered bylines are display-only, so existing human reviews stay current.
+    detail.comments.map((c) => [
+      c.id,
+      c.bylineRecovered ? '' : c.author,
+      c.bylineRecovered ? null : c.publishedAt,
+      c.text,
+      c.images.map((i) => i.url),
+    ]),
     detail.coverage,
     detail.commentsLimited,
     detail.skippedComments,
