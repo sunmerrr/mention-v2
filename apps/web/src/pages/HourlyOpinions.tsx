@@ -7,13 +7,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Empty, Failure, Pending } from '../components/ui';
 import {
+  Badge,
+  Checkbox,
   Flex,
   type HourlyDatum,
   HourlyPlot,
   PageHeader,
   ReportSection,
   Select,
-  Table,
   Text,
 } from '../design-system';
 import { api } from '../queries';
@@ -53,42 +54,85 @@ const readTime = new Intl.DateTimeFormat('ko-KR', {
 const number = (value: number) => value.toLocaleString('ko-KR');
 const count = (value: number) => `${number(value)}건`;
 
-function Summary({ label, current, previous }: { label: string; current: Tally; previous: Tally }) {
-  const items = [
-    { key: 'positive', name: '긍정' },
-    { key: 'negative', name: '부정' },
-    { key: 'other', name: '중립·혼합' },
-    { key: 'unreviewed', name: '미분류' },
-  ] as const;
+const tones = [
+  { key: 'positive', name: '긍정', tone: 'positive' },
+  { key: 'negative', name: '부정', tone: 'negative' },
+  { key: 'other', name: '중립·혼합', tone: 'neutral' },
+  { key: 'unreviewed', name: '미분류', tone: 'unreviewed' },
+] as const;
+type ToneKey = (typeof tones)[number]['key'];
+
+/** Rising negatives and falling positives are the moves worth noticing. */
+function changeTone(key: ToneKey, change: number) {
+  if (!change || key === 'other' || key === 'unreviewed') return undefined;
+  return (key === 'negative') === change > 0 ? 'worse' : 'better';
+}
+
+function Summary({ current, previous }: { current: Tally; previous: Tally }) {
+  const share = current.total ? Math.round((current.negative / current.total) * 100) : 0;
   return (
-    <ReportSection card title={label} description="바로 앞 24시간과 비교">
-      <Flex gap="5" wrap="wrap">
-        {items.map(({ key, name }) => {
+    <ReportSection
+      card
+      title="최근 24시간"
+      description={`${count(current.total)} · 부정 ${share}% · 앞 24시간 ${count(previous.total)}`}
+    >
+      <ul className="live-summary">
+        {tones.map(({ key, name, tone }) => {
           const change = current[key] - previous[key];
           return (
-            <Flex key={key} direction="column" gap="1">
-              <Text size="2" color="gray">
+            <li key={key} data-tone={tone}>
+              <Text size="2" color="gray" className="live-tone">
+                <span className="live-dot" aria-hidden="true" />
                 {name}
               </Text>
-              <Text size="6" weight="bold">
-                {count(current[key])}
+              <Text size="7" weight="bold" className="live-value">
+                {number(current[key])}
+                <Text size="3" weight="regular" color="gray">
+                  건
+                </Text>
               </Text>
-              <Text size="1" color={change > 0 && key === 'negative' ? 'red' : 'gray'}>
+              <Text size="1" className="live-change" data-direction={changeTone(key, change)}>
                 {change === 0
-                  ? '변화 없음'
-                  : `${change > 0 ? '+' : ''}${change.toLocaleString('ko-KR')}`}
+                  ? '앞 24시간과 같음'
+                  : `앞 24시간보다 ${change > 0 ? '▲' : '▼'} ${number(Math.abs(change))}`}
               </Text>
-            </Flex>
+            </li>
           );
         })}
-      </Flex>
+      </ul>
     </ReportSection>
+  );
+}
+
+function Legend({ stancesOnly }: { stancesOnly: boolean }) {
+  return (
+    <ul className="live-legend" aria-label="막대 색 범례">
+      {tones
+        .filter(({ key }) => !stancesOnly || key === 'positive' || key === 'negative')
+        .map(({ key, name, tone }) => (
+          <li key={key} data-tone={tone}>
+            <span className="live-dot" aria-hidden="true" />
+            {name}
+          </li>
+        ))}
+    </ul>
+  );
+}
+
+function KeywordBar({ tally }: { tally: Tally }) {
+  return (
+    <span className="live-bar" aria-hidden="true">
+      {tones.map(({ key, tone }) =>
+        tally[key] ? <span key={key} data-tone={tone} style={{ flexGrow: tally[key] }} /> : null,
+      )}
+    </span>
   );
 }
 
 function Content({ data }: { data: HourlyOpinionsPayload }) {
   const [target, setTarget] = useState('');
   const [source, setSource] = useState<'' | HourlySource>('');
+  const [stancesOnly, setStancesOnly] = useState(false);
   const targets = [...new Set(data.counts.map((row) => row.target))].sort((a, b) =>
     a.localeCompare(b, 'ko'),
   );
@@ -106,6 +150,14 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
     label: hourLabel(hour),
     ...(byHour.get(hour) ?? emptyTally()),
   }));
+  const plotted = stancesOnly
+    ? chart.map((row) => ({
+        ...row,
+        other: 0,
+        unreviewed: 0,
+        total: row.positive + row.negative,
+      }))
+    : chart;
   const sum = (slice: HourlyDatum[]) =>
     slice.reduce((total, { negative, positive, other, unreviewed }) => {
       total.negative += negative;
@@ -133,7 +185,7 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
     .sort((a, b) => b.week.total - a.week.total);
   return (
     <Flex direction="column" gap="4">
-      <Flex gap="2" wrap="wrap">
+      <Flex gap="3" wrap="wrap" align="center">
         <Select.Root
           value={target || 'all'}
           onValueChange={(value) => setTarget(value === 'all' ? '' : value)}
@@ -148,66 +200,75 @@ function Content({ data }: { data: HourlyOpinionsPayload }) {
             ))}
           </Select.Content>
         </Select.Root>
-        <Select.Root
-          value={source || 'all'}
-          onValueChange={(value) => setSource(value === 'all' ? '' : (value as HourlySource))}
-        >
-          <Select.Trigger aria-label="출처">
-            {sources.find(({ value }) => value === source)?.label}
-          </Select.Trigger>
-          <Select.Content>
-            {sources.map(({ value, label }) => (
-              <Select.Item key={label} value={value || 'all'}>
-                {label}
-              </Select.Item>
-            ))}
-          </Select.Content>
-        </Select.Root>
+        <fieldset className="live-segment" aria-label="출처">
+          {sources.map(({ value, label }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={source === value}
+              onClick={() => setSource(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </fieldset>
       </Flex>
-      <Summary label="최근 24시간" current={recent} previous={previous} />
+      <Summary current={recent} previous={previous} />
       <ReportSection
         card
         title="시간별 여론"
-        description="막대 위에 마우스를 올리면 그 시간의 건수가 보입니다. 판단 제외는 빠집니다."
+        description="최근 7일 · 막대에 마우스를 올리면 그 시간의 건수가 보입니다 · 판단 제외는 빠집니다"
       >
-        {sum(chart).total ? (
-          <HourlyPlot label="최근 7일 시간별 여론" data={chart} />
+        <Flex justify="between" align="center" gap="3" wrap="wrap" mb="2">
+          <Legend stancesOnly={stancesOnly} />
+          <Text as="label" size="2" className="live-toggle">
+            <Checkbox
+              checked={stancesOnly}
+              onCheckedChange={(checked) => setStancesOnly(checked === true)}
+            />
+            긍정·부정만 보기
+          </Text>
+        </Flex>
+        {sum(plotted).total ? (
+          <HourlyPlot label="최근 7일 시간별 여론" data={plotted} />
         ) : (
-          <Empty>최근 7일에 해당하는 기록이 없습니다.</Empty>
+          <Empty>
+            {stancesOnly
+              ? '최근 7일에 긍정·부정으로 분류된 기록이 없습니다.'
+              : '최근 7일에 해당하는 기록이 없습니다.'}
+          </Empty>
         )}
       </ReportSection>
-      <ReportSection
-        card
-        title="키워드별 합계"
-        description="단위: 건 · 최근 7일, 마지막 열만 최근 24시간"
-      >
+      <ReportSection card title="키워드별 여론" description="최근 7일 · 많이 언급된 순">
         {keywordRows.length ? (
-          <Table.Root style={{ whiteSpace: 'nowrap' }}>
-            <Table.Header>
-              <Table.Row>
-                <Table.ColumnHeaderCell>키워드</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>전체</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>긍정</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>부정</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>중립·혼합</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>미분류</Table.ColumnHeaderCell>
-                <Table.ColumnHeaderCell>24시간 부정</Table.ColumnHeaderCell>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {keywordRows.map(({ name, week, day }) => (
-                <Table.Row key={name}>
-                  <Table.RowHeaderCell>{name}</Table.RowHeaderCell>
-                  <Table.Cell>{number(week.total)}</Table.Cell>
-                  <Table.Cell>{number(week.positive)}</Table.Cell>
-                  <Table.Cell>{number(week.negative)}</Table.Cell>
-                  <Table.Cell>{number(week.other)}</Table.Cell>
-                  <Table.Cell>{number(week.unreviewed)}</Table.Cell>
-                  <Table.Cell>{number(day.negative)}</Table.Cell>
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Root>
+          <ul className="live-keywords">
+            {keywordRows.map(({ name, week, day }) => (
+              <li key={name}>
+                <div className="live-keyword-head">
+                  <Text size="3" weight="bold">
+                    {name}
+                  </Text>
+                  <Text size="2" color="gray">
+                    {count(week.total)}
+                  </Text>
+                </div>
+                <KeywordBar tally={week} />
+                <div className="live-keyword-counts">
+                  {tones.map(({ key, name: label, tone }) => (
+                    <Text key={key} size="2" data-tone={tone} className="live-tone">
+                      <span className="live-dot" aria-hidden="true" />
+                      {label} <strong>{number(week[key])}</strong>
+                    </Text>
+                  ))}
+                  {day.negative > 0 && (
+                    <Badge color="red" variant="soft">
+                      24시간 부정 {number(day.negative)}
+                    </Badge>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : (
           <Empty>최근 7일에 해당하는 기록이 없습니다.</Empty>
         )}
