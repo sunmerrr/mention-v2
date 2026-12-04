@@ -610,7 +610,7 @@ function PostDetail({ id }: { id: string }) {
   const data = query.data;
   return (
     <>
-      <Flex mb="4">
+      <Flex mb="4" justify="between" gap="2" wrap="wrap">
         <Button intent="quiet" asChild>
           <Link
             to={`/posts${search}`}
@@ -626,21 +626,22 @@ function PostDetail({ id }: { id: string }) {
             게시글 목록
           </Link>
         </Button>
-      </Flex>
-      <PageHeader
-        title="포커고수 글·댓글"
-        description="수집 당시 저장된 원문입니다."
-        actions={
-          data && (
+        {data && (
+          <Flex gap="2" wrap="wrap">
+            {!!data.evaluations?.length && (
+              <Button intent="quiet" asChild>
+                <a href="#post-evaluations">대상별 분류</a>
+              </Button>
+            )}
             <Button intent="secondary" asChild>
               <a href={data.post.url} target="_blank" rel="noopener noreferrer">
-                포커고수에서 원문 보기
+                포커고수 원문
                 <ArrowUpRight size={14} />
               </a>
             </Button>
-          )
-        }
-      />
+          </Flex>
+        )}
+      </Flex>
       {query.isPending ? (
         <Pending />
       ) : query.isError ? (
@@ -648,40 +649,10 @@ function PostDetail({ id }: { id: string }) {
       ) : (
         data && (
           <>
-            {data.evaluations && (
-              <Section
-                title="대상별 분류"
-                description="게시글과 저장된 댓글의 맥락을 함께 보고 분류합니다."
-              >
-                {data.evaluations.length ? (
-                  data.evaluations.map((item) => (
-                    <Box key={item.id} mb="3">
-                      <Flex justify="between" align="center" gap="3" wrap="wrap">
-                        <Text weight="medium">{item.target}</Text>
-                        <ClassificationControl
-                          item={item}
-                          endpoint={`/api/pokergosu/${id}/reviews`}
-                        />
-                      </Flex>
-                      {item.summary && (
-                        <Text as="p" size="2" mt="1">
-                          {item.summary}
-                        </Text>
-                      )}
-                      <OpinionNote detail={item} />
-                    </Box>
-                  ))
-                ) : (
-                  <Text size="2" color="gray">
-                    현재 포커고수 수집 키워드에 해당하는 대상이 없습니다.
-                  </Text>
-                )}
-              </Section>
-            )}
             <article className="board-post" aria-label="게시글 원문">
               <header className="board-head">
                 <span className="board-source">포커고수 게시글</span>
-                <h2 className="board-title">{data.post.title}</h2>
+                <h1 className="board-title">{data.post.title}</h1>
                 <div className="board-meta">
                   <b>{data.post.author || '작성자 미확인'}</b>
                   <span>{data.post.publishedAt || '작성 시각 미확인'}</span>
@@ -689,9 +660,11 @@ function PostDetail({ id }: { id: string }) {
                   <span>마지막 확인 {time(data.post.checkedAt)}</span>
                 </div>
               </header>
-              <div className="board-keywords">
-                <Keywords values={data.post.keywords} />
-              </div>
+              {data.post.keywords.length > 0 && (
+                <div className="board-keywords">
+                  <Keywords values={data.post.keywords} />
+                </div>
+              )}
               <Text as="p" size="3" className="message-copy board-body">
                 {data.formattedBody ||
                   data.body ||
@@ -701,9 +674,9 @@ function PostDetail({ id }: { id: string }) {
             </article>
             <section className="board-comments" aria-label="댓글">
               <header className="board-comments-head">
-                <h3>
+                <h2>
                   댓글 <b>{data.post.commentCount}</b>
-                </h3>
+                </h2>
                 <Text as="p" size="1" color="gray">
                   키워드 일치 {data.post.matchedComments}개 ·{' '}
                   {data.coverage === 'visible-complete'
@@ -727,6 +700,38 @@ function PostDetail({ id }: { id: string }) {
                 </Text>
               )}
             </section>
+            {data.evaluations && (
+              <div id="post-evaluations">
+                <Section
+                  title="대상별 분류"
+                  description="게시글과 저장된 댓글의 맥락을 함께 보고 분류합니다."
+                >
+                  {data.evaluations.length ? (
+                    data.evaluations.map((item) => (
+                      <Box key={item.id} mb="3">
+                        <Flex justify="between" align="center" gap="3" wrap="wrap">
+                          <Text weight="medium">{item.target}</Text>
+                          <ClassificationControl
+                            item={item}
+                            endpoint={`/api/pokergosu/${id}/reviews`}
+                          />
+                        </Flex>
+                        {item.summary && (
+                          <Text as="p" size="2" mt="1">
+                            {item.summary}
+                          </Text>
+                        )}
+                        <OpinionNote detail={item} />
+                      </Box>
+                    ))
+                  ) : (
+                    <Text size="2" color="gray">
+                      현재 포커고수 수집 키워드에 해당하는 대상이 없습니다.
+                    </Text>
+                  )}
+                </Section>
+              </div>
+            )}
           </>
         )
       )}

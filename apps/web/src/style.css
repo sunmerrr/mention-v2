@@ -991,11 +991,11 @@ mark {
   padding-block-end: var(--mention-space-3);
   border-block-end: 2px solid var(--gray-12);
 }
-.board-comments-head h3 {
+.board-comments-head h2 {
   margin: 0 0 4px;
   font-size: var(--font-size-4);
 }
-.board-comments-head h3 b {
+.board-comments-head h2 b {
   color: var(--mention-chart-pokergosu);
 }
 .board-thread,
