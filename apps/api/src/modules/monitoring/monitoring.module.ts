@@ -14,6 +14,7 @@ import { EpisodeEdits } from './episode-edits.js';
 import { GuideRepository } from './guide.repository.js';
 import { HourlyOpinions } from './hourly-opinions.js';
 import { KeywordOpinions } from './keyword-opinions.js';
+import { ManualConversations } from './manual-conversations.js';
 import { MessageTimeline } from './message-timeline.js';
 import { MONITORING_SOURCE, MonitoringRepository } from './monitoring.repository.js';
 import { MonitoringService } from './monitoring.service.js';
@@ -33,6 +34,7 @@ import { TimelineTrends } from './timeline-trends.js';
     ProjectionRepository,
     MonitoringRepository,
     MonitoringService,
+    ManualConversations,
     BookmarksRepository,
     RoomsRepository,
     GuideRepository,

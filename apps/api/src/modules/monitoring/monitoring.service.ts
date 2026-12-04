@@ -17,6 +17,7 @@ import { CampaignView } from './campaign-view.js';
 import { ContextExport } from './context-export.js';
 import { EpisodeEdits } from './episode-edits.js';
 import { GuideRepository } from './guide.repository.js';
+import { ManualConversations } from './manual-conversations.js';
 import { MessageTimeline } from './message-timeline.js';
 import { MonitoringRepository } from './monitoring.repository.js';
 import { OperationsRepository } from './operations.repository.js';
@@ -45,6 +46,7 @@ export class MonitoringService {
     private readonly backups: PostgresBackups,
     private readonly aliases: AliasesRepository,
     private readonly episodeEdits: EpisodeEdits,
+    private readonly manualConversations: ManualConversations,
   ) {}
   requestState(id: string) {
     if (config.MONITORING_EVIDENCE_BACKEND === 'postgres') return this.evidence.requestState(id);
@@ -111,6 +113,7 @@ export class MonitoringService {
       if (action === 'keyword-check') return this.settings.check(input);
       if (action === 'bookmark-save') return this.bookmarks.save(input);
       if (action === 'bookmark-archive') return this.bookmarks.archive(input);
+      if (action === 'conversation-from-messages') return this.manualConversations.create(input);
     }
     const result = await this.repository.write(`/api/actions/${action}`, input, scope);
     void this.projection.requestRefresh().catch(() => {});

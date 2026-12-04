@@ -1,32 +1,21 @@
-import { createHash } from 'node:crypto';
 import { sharedPolicy } from '@app/shared/monitoring/contracts/keyword-policy';
-import { koreanDay, reviewState } from '@app/shared/monitoring/domain/model';
+import { koreanDay } from '@app/shared/monitoring/domain/model';
 import { Injectable, type OnModuleDestroy, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { and, asc, eq, gt, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import {
-  evidenceAliases,
-  evidenceClassifications,
-  evidenceConversations,
   intakeEvents,
   kakaoMessages,
   monitoringRooms,
   monitoringSettings,
   nativeEpisodeReferences,
-  nativeEvidenceReferences,
-  nativePhotoJobs,
   nativeWorkerOffsets,
 } from '../../db/schema.js';
 import { config } from '../../shared/config/index.js';
-import { matchingExclusions } from '../../shared/monitoring/exclusion-rules.js';
 import { SystemErrorService } from '../../shared/services/system-error.service.js';
 import { EvidenceRepository } from '../evidence/evidence.repository.js';
-import {
-  nativeConversation,
-  nativeEpisodeId,
-  nativeKeywords,
-  nativeMatch,
-} from './native-conversation.js';
+import { nativeKeywords, nativeMatch } from './native-conversation.js';
+import { loadNativeEpisode, storeNativeConversation } from './native-conversation-store.js';
 import {
   GROUP_WINDOW,
   groupNativeEpisodes,
@@ -34,8 +23,6 @@ import {
   nativeOrder,
 } from './native-groups.js';
 import { couldBePromotionReaction, promotionReferences } from './native-promotion.js';
-import { StoredContextSource } from './stored-context-source.js';
-import { collectUsefulContext } from './useful-context.js';
 
 const CONSUMER = 'native-context-publish';
 const WINDOW = 15 * 60 * 1000;
@@ -172,116 +159,25 @@ export class NativeContextPublisher implements OnModuleDestroy {
         if (claimed.has(body.logId)) continue;
         const unclaimed = possible.filter(({ message }) => !claimed.has(message.logId));
         const episodes: NativeEpisode[] = [];
-        for (const { message, match, promotion } of unclaimed) {
-          const load = (direction: 'before' | 'after') =>
-            collectUsefulContext({
-              source: new StoredContextSource(tx, {
-                roomId: message.roomId,
-                anchorId: message.logId,
-                direction,
-                from: message.sortAt - WINDOW,
-                until: message.sortAt + WINDOW,
-                exclude,
-              }),
-              roomId: message.roomId,
-              anchorId: message.logId,
-              direction,
-              cursor: null,
-              additional: 30,
-              budget: { maxPages: 3, maxScanned: 300 },
-            });
-          const before = await load('before');
-          const after = await load('after');
-          episodes.push({
-            anchor: message,
-            match,
-            promotion,
-            before: before.messages,
-            after: after.messages,
-          });
-        }
+        for (const { message, match, promotion } of unclaimed)
+          episodes.push(
+            await loadNativeEpisode(tx, { anchor: message, match, promotion, exclude }),
+          );
         const group = groupNativeEpisodes(episodes).find((members) =>
           members.some(({ anchor }) => anchor.logId === body.logId),
         );
         if (!group) throw Error('NATIVE_GROUP_MISSING');
         const roomName = typeof room.body.name === 'string' ? room.body.name : room.roomId;
-        const { detail, classifications } = nativeConversation(group, roomName, matchText);
-        const { id } = detail.conversation;
-        const [added] = await tx
-          .insert(evidenceConversations)
-          .values({
-            sourceId: id,
-            detail,
-            sourceDigest: createHash('sha256').update(JSON.stringify(detail)).digest('hex'),
-            active: true,
-          })
-          .onConflictDoNothing()
-          .returning({ pk: evidenceConversations.pk });
-        // Live replay must never overwrite evidence or human corrections.
-        if (!added) continue;
-        const photos = new Map(
-          group
-            .flatMap(({ anchor, before, after }) => [anchor, ...before, ...after])
-            .filter(
-              (message) =>
-                [2, 27].includes(message.type) && !matchingExclusions(message.text, exclude).length,
-            )
-            .map((message) => [
-              message.logId,
-              { roomId: body.roomId, logId: message.logId, text: message.text },
-            ]),
-        );
-        if (photos.size)
-          await tx
-            .insert(nativePhotoJobs)
-            .values([...photos.values()])
-            .onConflictDoNothing();
-        await tx.insert(nativeEvidenceReferences).values({
-          conversationPk: added.pk,
+        const stored = await storeNativeConversation(tx, {
+          group,
           roomId: body.roomId,
-          body: {
-            room_id: body.roomId,
-            anchor_log_id: body.logId,
-            anchor_ms: detail.conversation.at,
-            services: detail.conversation.targets,
-            source: 'live',
-            members: detail.episodes,
-          },
+          roomName,
+          matchText,
+          exclude,
+          source: 'live',
         });
-        await tx.insert(nativeEpisodeReferences).values(
-          group.map(({ anchor, match, promotion }, index) => ({
-            sourceId: nativeEpisodeId(anchor),
-            conversationPk: added.pk,
-            body: {
-              kind: 'mention',
-              room_id: anchor.roomId,
-              anchor_log_id: anchor.logId,
-              anchor_ms: anchor.sortAt,
-              title: detail.episodes?.[index]?.title ?? detail.conversation.title,
-              services: JSON.stringify(match.targets),
-              promotion,
-              source: 'live',
-            },
-          })),
-        );
-        await tx.insert(evidenceAliases).values(
-          group.map(({ anchor }) => ({
-            alias: nativeEpisodeId(anchor),
-            conversationPk: added.pk,
-          })),
-        );
-        await tx.insert(evidenceClassifications).values(
-          classifications.map((item) => ({
-            conversationPk: added.pk,
-            sourceId: item.id,
-            target: item.target,
-            label: item.label,
-            reviewState: reviewState(item),
-            day: koreanDay(item.at),
-            occurredAt: new Date(item.at),
-            body: item,
-          })),
-        );
+        // Live replay must never overwrite evidence or human corrections.
+        if (!stored) continue;
         published++;
       }
       if (lastPk !== checkpoint.lastPk)
