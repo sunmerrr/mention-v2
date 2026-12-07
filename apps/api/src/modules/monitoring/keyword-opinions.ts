@@ -1,12 +1,20 @@
 import { type HourlySource, hourlyLabels } from '@app/shared/monitoring/contracts/hourly';
 import type {
+  KeywordOpinionPerson,
   KeywordOpinionRecord,
   KeywordOpinionsPayload,
   RelatedKeyword,
 } from '@app/shared/monitoring/contracts/keyword-opinions';
+import { type KeywordPolicy, policyMatcher } from '@app/shared/monitoring/contracts/keyword-policy';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { evidenceClassifications, evidenceConversations, forumPosts } from '../../db/schema.js';
+import {
+  evidenceClassifications,
+  evidenceConversations,
+  forumPosts,
+  kakaoMessages,
+  nativeEvidenceReferences,
+} from '../../db/schema.js';
 import { EvidenceRepository } from '../evidence/evidence.repository.js';
 import { KeywordSettingsRepository } from '../settings/keyword-settings.repository.js';
 
@@ -116,6 +124,7 @@ export class KeywordOpinions {
       else entry.other += 1;
       related.set(row.target, entry);
     }
+    const { people, byRecord } = await this.people(chosen, target, policy);
     return {
       from,
       to,
@@ -138,11 +147,105 @@ export class KeywordOpinions {
           strength: row.strength ?? null,
           summary: stances.has(row.label) ? (row.summary ?? null) : null,
           words: ownWords(row),
+          people: byRecord.get(doc(row)) ?? [],
         }))
         .sort((a, b) => b.at - a.at),
+      people: [...people.values()],
       related: [...related.values()].sort(
         (a, b) => b.together - a.together || a.name.localeCompare(b.name, 'ko'),
       ),
     };
+  }
+
+  /**
+   * Who wrote the target's keyword in each record: the Kakao members whose keyword lines started
+   * the conversation, and the Pokergosu post author and commenters whose own text names it.
+   */
+  private async people(
+    records: readonly Pick<Row, 'source' | 'id'>[],
+    target: string,
+    policy: KeywordPolicy,
+  ) {
+    const people = new Map<string, KeywordOpinionPerson>();
+    const byRecord = new Map<string, string[]>();
+    const add = (record: string, person: KeywordOpinionPerson) => {
+      people.set(person.key, person);
+      const keys = byRecord.get(record) ?? [];
+      if (!keys.includes(person.key)) keys.push(person.key);
+      byRecord.set(record, keys);
+    };
+    const ids = (source: HourlySource) =>
+      records.filter((record) => record.source === source).map(({ id }) => id);
+    const kakaoIds = ids('kakao'),
+      forumIds = ids('pokergosu');
+    const kakao = policyMatcher(policy, 'kakao'),
+      forum = policyMatcher(policy, 'pokergosu');
+    if (kakaoIds.length) {
+      const { rows } = await this.evidence.db.execute<{
+        id: string;
+        room_id: string;
+        room: string | null;
+        text: string | null;
+        author_id: string | null;
+        name: string | null;
+      }>(sql`
+        select c.source_id as id, r.room_id, c.detail->'conversation'->>'room' as room,
+          k.body->>'text' as text, k.body->>'authorId' as author_id,
+          k.body->>'authorName' as name
+        from ${evidenceConversations} c
+        join ${nativeEvidenceReferences} r on r.conversation_pk = c.pk
+        cross join lateral jsonb_array_elements(coalesce(c.detail->'messages', '[]'::jsonb)) m
+        join ${kakaoMessages} k on k.room_id = r.room_id and k.log_id = m->>'id'
+        where c.source_id in (${sql.join(
+          kakaoIds.map((id) => sql`${id}`),
+          sql`,`,
+        )})
+          and (m->>'anchor')::boolean
+        order by (k.body->>'sortAt')::bigint`);
+      for (const row of rows)
+        if (row.author_id && kakao(row.text ?? '').targets.includes(target))
+          add(`kakao:${row.id}`, {
+            key: `kakao:${row.room_id}:${row.author_id}`,
+            source: 'kakao',
+            name: row.name || '이름 없음',
+            room: row.room,
+          });
+    }
+    if (forumIds.length) {
+      const { rows } = await this.evidence.db.execute<{
+        id: string;
+        author: string | null;
+        own: string;
+        comments: { author?: string; text?: string }[] | null;
+      }>(sql`
+        select f.source_id as id, f.detail->'post'->>'author' as author,
+          concat_ws(E'\n', f.detail->'post'->>'title', f.detail->>'body') as own,
+          f.detail->'comments' as comments
+        from ${forumPosts} f
+        where f.source_id in (${sql.join(
+          forumIds.map((id) => sql`${id}`),
+          sql`,`,
+        )})`);
+      const person = (name: string): KeywordOpinionPerson => ({
+        key: `pokergosu:${name}`,
+        source: 'pokergosu',
+        name,
+        room: null,
+      });
+      for (const row of rows) {
+        const writers = [
+          ...(forum(row.own).targets.includes(target) && row.author ? [row.author] : []),
+          ...(row.comments ?? []).flatMap((comment) =>
+            comment.author && forum(comment.text ?? '').targets.includes(target)
+              ? [comment.author]
+              : [],
+          ),
+        ];
+        // A post that names the target only in its title or a quote still has its author.
+        if (!writers.length && row.author) writers.push(row.author);
+        for (const name of writers) add(`pokergosu:${row.id}`, person(name));
+      }
+    }
+    return { people, byRecord };
   }
 }

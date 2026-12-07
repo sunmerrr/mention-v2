@@ -16,6 +16,21 @@ export interface KeywordOpinionRecord {
   summary: string | null;
   /** The chosen keyword's sub-keywords this conversation or post matched. */
   words: string[];
+  /** Keys into `people`: who wrote the keyword here. */
+  people: string[];
+}
+/**
+ * Someone who wrote the chosen keyword. Kakao gives each open-chat member a different id in every
+ * room, so a Kakao person is one member of one room (renames kept together); a Pokergosu person
+ * is one forum nickname.
+ */
+export interface KeywordOpinionPerson {
+  key: string;
+  source: HourlySource;
+  /** The latest nickname seen. */
+  name: string;
+  /** The Kakao room; null on Pokergosu. */
+  room: string | null;
 }
 /** Another keyword judged in the same conversations or posts as the chosen one. */
 export interface RelatedKeyword {
@@ -46,5 +61,6 @@ export interface KeywordOpinionsPayload {
   /** The chosen keyword's records in the period before the sub-keyword and search narrow them. */
   unfiltered: number;
   records: KeywordOpinionRecord[];
+  people: KeywordOpinionPerson[];
   related: RelatedKeyword[];
 }

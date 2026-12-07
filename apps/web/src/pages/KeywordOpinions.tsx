@@ -1,5 +1,6 @@
 import type { HourlySource } from '@app/shared/monitoring/contracts/hourly';
 import type {
+  KeywordOpinionPerson,
   KeywordOpinionRecord,
   KeywordOpinionsPayload,
 } from '@app/shared/monitoring/contracts/keyword-opinions';
@@ -102,11 +103,16 @@ function usePeriod() {
   };
 }
 
+/** Distinct writers across the records; Kakao people are counted per room. */
+const peopleIn = (records: KeywordOpinionRecord[]) =>
+  new Set(records.flatMap((record) => record.people)).size;
+
 function Tallies({ records }: { records: KeywordOpinionRecord[] }) {
   const count = (label: string) => records.filter((record) => record.label === label).length;
   const unreviewed = count('unreviewed');
+  const fromSource = (source: HourlySource) => records.filter((record) => record.source === source);
   const bySource = (source: HourlySource) =>
-    records.filter((record) => record.source === source).length;
+    `${number(fromSource(source).length)}건 · ${number(peopleIn(fromSource(source)))}명`;
   return (
     <>
       <ReportDistribution
@@ -119,7 +125,7 @@ function Tallies({ records }: { records: KeywordOpinionRecord[] }) {
         ]}
       />
       <Text as="p" size="1" color="gray" mt="3">
-        카톡 {number(bySource('kakao'))}건 · 포커고수 {number(bySource('pokergosu'))}건
+        카톡 {bySource('kakao')}(방별 기준) · 포커고수 {bySource('pokergosu')}
         {unreviewed ? ` · 아직 분류하지 않은 기록 ${number(unreviewed)}건` : ''}
       </Text>
     </>
@@ -308,6 +314,95 @@ function OpinionList({ records }: { records: KeywordOpinionRecord[] }) {
   );
 }
 
+function People({
+  records,
+  people,
+}: {
+  records: KeywordOpinionRecord[];
+  people: KeywordOpinionPerson[];
+}) {
+  const [chosen, setChosen] = useState<string>();
+  const [shown, setShown] = useState(pageSize);
+  const rows = people
+    .map((person) => {
+      const own = records.filter((record) => record.people.includes(person.key));
+      const count = (label: string) => own.filter((record) => record.label === label).length;
+      return {
+        person,
+        own,
+        total: own.length,
+        positive: count('positive'),
+        negative: count('negative'),
+        mixed: count('mixed'),
+        neutral: count('neutral'),
+      };
+    })
+    .filter((row) => row.total)
+    .sort(
+      (a, b) =>
+        b.total - a.total ||
+        b.negative - a.negative ||
+        a.person.name.localeCompare(b.person.name, 'ko'),
+    );
+  if (!rows.length) return <Empty>이 기간에 키워드를 쓴 사람을 찾지 못했습니다.</Empty>;
+  const picked = rows.find((row) => row.person.key === chosen);
+  return (
+    <Flex direction="column" gap="3">
+      <Table.Root style={{ whiteSpace: 'nowrap' }}>
+        <Table.Header>
+          <Table.Row>
+            <Table.ColumnHeaderCell>닉네임</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>출처</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>건수</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>긍정</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>부정</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>혼합</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>중립</Table.ColumnHeaderCell>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {rows.slice(0, shown).map((row) => (
+            <Table.Row key={row.person.key}>
+              <Table.RowHeaderCell>
+                <Button
+                  type="button"
+                  intent="quiet"
+                  size="1"
+                  aria-pressed={chosen === row.person.key}
+                  onClick={() => setChosen(chosen === row.person.key ? undefined : row.person.key)}
+                >
+                  {row.person.name}
+                </Button>
+              </Table.RowHeaderCell>
+              <Table.Cell>
+                {row.person.room ? `카톡 · ${row.person.room}` : sourceNames[row.person.source]}
+              </Table.Cell>
+              <Table.Cell>{number(row.total)}</Table.Cell>
+              <Table.Cell>{number(row.positive)}</Table.Cell>
+              <Table.Cell>{number(row.negative)}</Table.Cell>
+              <Table.Cell>{number(row.mixed)}</Table.Cell>
+              <Table.Cell>{number(row.neutral)}</Table.Cell>
+            </Table.Row>
+          ))}
+        </Table.Body>
+      </Table.Root>
+      {shown < rows.length && (
+        <Button type="button" intent="secondary" onClick={() => setShown(shown + pageSize * 2)}>
+          더 보기 ({number(rows.length - shown)}명 남음)
+        </Button>
+      )}
+      {picked && (
+        <ReportSection
+          title={`${picked.person.name}의 기록`}
+          description={picked.person.room ?? sourceNames[picked.person.source]}
+        >
+          <OpinionList records={picked.own} />
+        </ReportSection>
+      )}
+    </Flex>
+  );
+}
+
 function Content({
   data,
   source,
@@ -359,6 +454,13 @@ function Content({
         description="같은 대화·글에서 함께 평가된 키워드입니다. 이름을 누르면 그 키워드로 바뀝니다. 출처 필터와 상관없이 두 출처를 합산합니다."
       >
         <Related data={data} choose={choose} />
+      </ReportSection>
+      <ReportSection
+        card
+        title="사람별"
+        description="이 키워드를 직접 쓴 사람입니다. 카톡은 방마다 따로 셉니다(같은 방 안의 닉네임 변경은 한 사람). 닉네임을 누르면 그 사람의 기록이 보입니다."
+      >
+        <People key={data.target} records={records} people={data.people} />
       </ReportSection>
       <ReportSection card title="주요 의견" description="뚜렷한 의견이 먼저, 그다음 최신 순입니다.">
         <Tabs.Root defaultValue="negative">

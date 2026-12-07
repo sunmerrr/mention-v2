@@ -21,22 +21,42 @@ const row = (
   words,
   hit,
 });
-const opinions = (rows: ReturnType<typeof row>[]) =>
-  new KeywordOpinions(
-    { db: { execute: async () => ({ rows }) } } as unknown as ConstructorParameters<
-      typeof KeywordOpinions
-    >[0],
+const opinions = (rows: ReturnType<typeof row>[], writers: Record<string, unknown[]> = {}) => {
+  let calls = 0;
+  return new KeywordOpinions(
+    {
+      db: {
+        // The first query reads the records; the next ones read who wrote them.
+        execute: async (query: { queryChunks?: unknown[] }) => {
+          calls += 1;
+          if (calls === 1) return { rows };
+          const text = (query.queryChunks ?? [])
+            .map((chunk) => ((chunk as { value?: unknown }).value ?? []).toString())
+            .join('');
+          return { rows: (text.includes('authorId') ? writers.kakao : writers.forum) ?? [] };
+        },
+      },
+    } as unknown as ConstructorParameters<typeof KeywordOpinions>[0],
     {
       policy: async () => ({
         policy: {
+          version: 1,
+          keywords: ['포커룰루', '룰루', '팀전', 'APL'],
           keyword_groups: [
-            { name: '포커룰루', keywords: ['포커룰루', '룰루', '팀전'] },
-            { name: 'APL', keywords: ['APL'] },
+            {
+              id: 'lulu',
+              name: '포커룰루',
+              kind: 'service',
+              keywords: ['포커룰루', '룰루', '팀전'],
+            },
+            { id: 'apl', name: 'APL', kind: 'event', keywords: ['APL'] },
           ],
+          sources: { kakao: { disabled: [] }, pokergosu: { disabled: [] } },
         },
       }),
     } as unknown as ConstructorParameters<typeof KeywordOpinions>[1],
   );
+};
 const period = { from: '2026-11-01', to: '2026-12-01' };
 
 it('reads the busiest keyword with the keywords judged in the same conversations and posts', async () => {
@@ -78,4 +98,55 @@ it('narrows the keyword to a sub-keyword and to the search words', async () => {
   expect(read.records.map(({ id }) => id)).toEqual(['c']);
   expect(read.related).toEqual([{ name: 'APL', together: 1, positive: 0, negative: 0, other: 1 }]);
   expect([read.sub, read.q]).toEqual(['팀전', '확률']);
+});
+
+it('names who wrote the keyword, per Kakao room and per Pokergosu nickname', async () => {
+  const kakao = (id: string, room: string, author: string, name: string, text: string) => ({
+    id,
+    room_id: room,
+    room: `방${room}`,
+    text,
+    author_id: author,
+    name,
+  });
+  const read = await opinions(
+    [
+      row('kakao', 'a', '포커룰루', 'negative', ['룰루']),
+      row('kakao', 'b', '포커룰루', 'negative', ['룰루']),
+      row('pokergosu', '9', '포커룰루', 'positive', ['룰루']),
+    ],
+    {
+      kakao: [
+        kakao('a', '1', 'u1', '예전닉', '룰루 또 튕김'),
+        kakao('a', '1', 'u2', '다른사람', 'APL 언제해요'),
+        // The same member renamed in the same room stays one person under the newest name.
+        kakao('b', '1', 'u1', '새닉', '룰루 문의 남김'),
+        // The same id in another room is someone else.
+        kakao('b', '2', 'u1', '새닉', '룰루 별로'),
+      ],
+      forum: [
+        {
+          id: '9',
+          author: '글쓴이',
+          own: '오늘 일기',
+          comments: [
+            { author: '댓글러', text: '룰루 좋던데' },
+            { author: '구경꾼', text: 'ㅋㅋ' },
+          ],
+        },
+      ],
+    },
+  ).read(period);
+  expect(read.people).toEqual([
+    { key: 'kakao:1:u1', source: 'kakao', name: '새닉', room: '방1' },
+    { key: 'kakao:2:u1', source: 'kakao', name: '새닉', room: '방2' },
+    { key: 'pokergosu:댓글러', source: 'pokergosu', name: '댓글러', room: null },
+  ]);
+  expect(read.records.map(({ id, people }) => [id, people])).toEqual(
+    expect.arrayContaining([
+      ['a', ['kakao:1:u1']],
+      ['b', ['kakao:1:u1', 'kakao:2:u1']],
+      ['9', ['pokergosu:댓글러']],
+    ]),
+  );
 });
