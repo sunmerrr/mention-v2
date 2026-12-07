@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { keywordIdentity } from '../domain/keyword-rules';
+import { keywordIdentity, keywordMatches } from '../domain/keyword-rules';
 export const keywordPolicySchema = z.object({
   version: z.literal(1),
   keywords: z.array(z.string().min(1).max(200)).max(100),
@@ -10,6 +10,10 @@ export const keywordPolicySchema = z.object({
         name: z.string().min(1).max(80),
         kind: z.enum(['service', 'person', 'event', 'other']),
         keywords: z.array(z.string().min(1).max(200)).max(100),
+        /** Phrases where a keyword means something else (e.g. "위대한 개츠비"); never a match. */
+        ignore: z.array(z.string().min(1).max(200)).max(50).optional(),
+        /** Who or what the target is, and which homonyms are not it, for the classifier. */
+        note: z.string().max(1000).optional(),
       }),
     )
     .max(50),
@@ -39,6 +43,14 @@ export function validateKeywordPolicy(value: unknown) {
     ids.add(group.id);
     names.add(name);
     group.keywords = [...new Set(group.keywords)];
+    const ignore = [...new Set((group.ignore ?? []).map((phrase) => phrase.trim()))].filter(
+      Boolean,
+    );
+    if (ignore.length) group.ignore = ignore;
+    else delete group.ignore;
+    const note = group.note?.trim();
+    if (note) group.note = note;
+    else delete group.note;
     for (const word of group.keywords) {
       if (!policy.keywords.includes(word)) throw Error('UNKNOWN_GROUP_KEYWORD');
       const identity = keywordIdentity(word),
@@ -69,4 +81,32 @@ export function sharedPolicy(data: Record<string, unknown>): KeywordPolicy {
 }
 export function sourceKeywords(policy: KeywordPolicy, source: KeywordSource) {
   return policy.keywords.filter((word) => !policy.sources[source].disabled.includes(word));
+}
+
+/**
+ * Matches a text against the policy for one source. A group's ignore phrases are blanked out
+ * before its own keywords are tested, so "위대한 개츠비" never counts for 개츠비 while a separate
+ * "개츠비" in the same text still does.
+ */
+export function policyMatcher(policy: KeywordPolicy, source: KeywordSource) {
+  const terms = sourceKeywords(policy, source);
+  const owned = new Set<string>();
+  const groups = policy.keyword_groups.map((group) => {
+    const keywords = group.keywords.filter((word) => terms.includes(word));
+    for (const word of keywords) owned.add(keywordIdentity(word));
+    return { name: group.name, keywords, ignore: group.ignore ?? [] };
+  });
+  const loose = terms.filter((word) => !owned.has(keywordIdentity(word)));
+  return (text: string) => {
+    const found = new Map<string, string>();
+    for (const group of groups)
+      for (const word of keywordMatches(text, group.keywords, false, group.ignore))
+        found.set(word, group.name);
+    for (const word of keywordMatches(text, loose)) found.set(word, word);
+    const keywords = terms.filter((word) => found.has(word));
+    return {
+      keywords,
+      targets: [...new Set(keywords.map((word) => found.get(word) ?? word))],
+    };
+  };
 }

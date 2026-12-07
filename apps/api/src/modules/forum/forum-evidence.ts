@@ -3,10 +3,10 @@ import type { PokergosuRawThread } from '@app/shared';
 import type { ForumEvaluation } from '@app/shared/monitoring/contracts/forum-opinions';
 import {
   type KeywordPolicy,
+  policyMatcher,
   sourceKeywords,
 } from '@app/shared/monitoring/contracts/keyword-policy';
 import type { PokergosuDetail, PokergosuImage } from '@app/shared/monitoring/contracts/pokergosu';
-import { keywordMatches } from '@app/shared/monitoring/domain/keyword-rules';
 import { supportedPokergosuImage } from '@app/shared/monitoring/domain/pokergosu-media';
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -44,8 +44,8 @@ export function forumDetail(
   checkedAt: number,
   policy: KeywordPolicy,
 ): PokergosuDetail {
-  const words = sourceKeywords(policy, 'pokergosu');
-  const own = keywordMatches(`${raw.title}\n${raw.body}`, words);
+  const matchText = policyMatcher(policy, 'pokergosu');
+  const own = matchText(`${raw.title}\n${raw.body}`).keywords;
   const comments = raw.comments.map((c) => {
     // The collector leaves comment author and time blank; the header line still carries both.
     const byline = !c.author && !c.published_at ? commentByline(c.metadata_text) : null;
@@ -59,7 +59,7 @@ export function forumDetail(
       hasMedia: c.has_media,
       images: c.images.map(image),
       imagesSkipped: c.images_skipped,
-      keywords: keywordMatches(c.text, words),
+      keywords: matchText(c.text).keywords,
       parentId: c.parent_id ?? null,
     };
   });

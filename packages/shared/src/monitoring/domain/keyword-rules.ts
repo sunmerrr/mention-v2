@@ -35,8 +35,24 @@ function expression(keyword: string, numeric: boolean) {
   }
   return compiled;
 }
-export function keywordMatches(text: string, keywords: readonly string[], numeric = false) {
-  const value = normalized(text);
+/** Blanks each phrase out of an already normalized text, keeping offsets and word boundaries. */
+function masked(value: string, phrases: readonly string[]) {
+  return phrases.reduce(
+    (current, phrase) =>
+      current.replace(new RegExp(expression(phrase, false).source, 'gu'), (hit) =>
+        '#'.repeat(hit.length),
+      ),
+    value,
+  );
+}
+/** Keywords found in the text; `ignore` phrases (homonyms such as "위대한 개츠비") never match. */
+export function keywordMatches(
+  text: string,
+  keywords: readonly string[],
+  numeric = false,
+  ignore: readonly string[] = [],
+) {
+  const value = masked(normalized(text), ignore);
   return keywords.filter((word) => expression(word, numeric).test(value));
 }
 

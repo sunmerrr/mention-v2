@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto';
 import { evidenceBundleSchema } from '@app/shared';
-import {
-  type KeywordPolicy,
-  sourceKeywords,
-} from '@app/shared/monitoring/contracts/keyword-policy';
+import { type KeywordPolicy, policyMatcher } from '@app/shared/monitoring/contracts/keyword-policy';
 import { clipText } from '@app/shared/monitoring/domain/clip-text';
-import { keywordIdentity, keywordMatches } from '@app/shared/monitoring/domain/keyword-rules';
 import { matchingExclusions } from '../../shared/monitoring/exclusion-rules.js';
 import { type NativeEpisode, nativeOrder } from './native-groups.js';
 import type { NativeMessage } from './native-message.js';
@@ -18,20 +14,8 @@ export const nativeEpisodeId = (anchor: NativeMessage) =>
   digest(['kakao-native-v1', anchor.roomId, anchor.logId]).slice(0, 32);
 const title = (anchor: NativeMessage) => clipText(anchor.text.replace(/\s+/gu, ' ').trim(), 140);
 
-export function nativeKeywords(policy: KeywordPolicy) {
-  const terms = sourceKeywords(policy, 'kakao');
-  const owners = new Map(
-    policy.keyword_groups.flatMap((group) =>
-      group.keywords.map((term) => [keywordIdentity(term), group.name] as const),
-    ),
-  );
-  return (text: string): KeywordMatch => {
-    const keywords = keywordMatches(text, terms);
-    return {
-      keywords,
-      targets: [...new Set(keywords.map((term) => owners.get(keywordIdentity(term)) ?? term))],
-    };
-  };
+export function nativeKeywords(policy: KeywordPolicy): (text: string) => KeywordMatch {
+  return policyMatcher(policy, 'kakao');
 }
 
 export function nativeMatch(

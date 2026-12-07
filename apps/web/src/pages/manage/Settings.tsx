@@ -122,6 +122,10 @@ export function Keywords({ data }: { data: Row }) {
               keywords: strings(g.keywords)
                 .map((k) => k.trim())
                 .filter((k) => keywords.includes(k)),
+              ignore: strings(g.ignore)
+                .map((phrase) => phrase.trim())
+                .filter(Boolean),
+              note: text(g.note).trim(),
             }));
             return {
               keywords,
@@ -402,6 +406,64 @@ export function Keywords({ data }: { data: Row }) {
                                 keywords: event.target.value.split('\n'),
                               }
                             : value,
+                        ),
+                      )
+                    }
+                  />
+                  <Text
+                    as="label"
+                    htmlFor={`group-ignore-${id}`}
+                    size="2"
+                    weight="medium"
+                    mt="4"
+                    mb="1"
+                    style={{ display: 'block' }}
+                  >
+                    이 대상이 아닌 표현 · 한 줄에 하나
+                  </Text>
+                  <Text as="p" size="1" color="gray" mb="2">
+                    동명이인·동음어. 이 표현 안의 키워드는 이 대상으로 잡지 않습니다. 예: 위대한
+                    개츠비
+                  </Text>
+                  <TextArea
+                    id={`group-ignore-${id}`}
+                    aria-label={`${name} 이 대상이 아닌 표현`}
+                    rows={3}
+                    value={strings(group.ignore).join('\n')}
+                    onChange={(event) =>
+                      setGroups(
+                        groups.map((value, i) =>
+                          i === index
+                            ? { ...value, ignore: event.target.value.split('\n') }
+                            : value,
+                        ),
+                      )
+                    }
+                  />
+                  <Text
+                    as="label"
+                    htmlFor={`group-note-${id}`}
+                    size="2"
+                    weight="medium"
+                    mt="4"
+                    mb="1"
+                    style={{ display: 'block' }}
+                  >
+                    대상 설명
+                  </Text>
+                  <Text as="p" size="1" color="gray" mb="2">
+                    AI 분류에 함께 전달됩니다. 누구·무엇인지, 같은 이름의 다른 대상은 무엇인지 적어
+                    주세요.
+                  </Text>
+                  <TextArea
+                    id={`group-note-${id}`}
+                    aria-label={`${name} 대상 설명`}
+                    rows={3}
+                    value={text(group.note)}
+                    onChange={(event) =>
+                      setGroups(
+                        groups.map((value, i) =>
+                          i === index ? { ...value, note: event.target.value } : value,
                         ),
                       )
                     }

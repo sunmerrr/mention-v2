@@ -85,7 +85,14 @@ ${aspectGuide}
 function targetLine(policy: KeywordPolicy, target: string) {
   const group = policy.keyword_groups.find((g) => g.name === target);
   const kind = group?.kind === 'event' ? '행사' : '서비스·소속 묶음';
-  return `분석 대상: ${target} (${kind})\n대상 키워드: ${group?.keywords.join(', ') || target}`;
+  const lines = [
+    `분석 대상: ${target} (${kind})`,
+    `대상 키워드: ${group?.keywords.join(', ') || target}`,
+  ];
+  // Homonyms the operators named: a keyword used in one of these senses is excluded.
+  if (group?.note) lines.push(`대상 설명: ${group.note}`);
+  if (group?.ignore?.length) lines.push(`이 대상이 아닌 표현: ${group.ignore.join(', ')}`);
+  return lines.join('\n');
 }
 
 const kst = new Intl.DateTimeFormat('ko-KR', {
