@@ -498,11 +498,21 @@ export class EvidenceRepository {
       }
       const at = new Date(),
         revision = row.revision + 1;
-      const { aspect: _aspect, strength: _strength, reason: _reason, ...base } = current.body;
+      const {
+        aspect: _aspect,
+        strength: _strength,
+        reason: _reason,
+        evidence: _evidence,
+        ...base
+      } = current.body;
       const opinion = correctedOpinionDetail(current.body, input);
       const next: Classification = {
         ...base,
         ...opinion,
+        // Only an AI verdict names its messages; a person's label keeps none.
+        ...(origin === 'ai' && input.evidence
+          ? { evidence: input.evidence.map((e) => ({ id: e.log_id, quote: e.quote })) }
+          : {}),
         label: input.verdict,
         summary: input.summary,
         origin,

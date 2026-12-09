@@ -158,8 +158,10 @@ export class KeywordOpinions {
   }
 
   /**
-   * Who wrote the target's keyword in each record: the Kakao members whose keyword lines started
-   * the conversation, and the Pokergosu post author and commenters whose own text names it.
+   * Who voiced each record's opinion. When an AI verdict named the messages, post or comments it
+   * rests on, their writers; otherwise who wrote the target's keyword: the Kakao members whose
+   * keyword lines started the conversation, and the Pokergosu post author and commenters whose
+   * own text names it.
    */
   private async people(
     records: readonly Pick<Row, 'source' | 'id'>[],
@@ -188,22 +190,32 @@ export class KeywordOpinions {
         text: string | null;
         author_id: string | null;
         name: string | null;
+        cited: boolean;
       }>(sql`
         select c.source_id as id, r.room_id, c.detail->'conversation'->>'room' as room,
           k.body->>'text' as text, k.body->>'authorId' as author_id,
-          k.body->>'authorName' as name
+          k.body->>'authorName' as name, jsonb_array_length(e.ids) > 0 as cited
         from ${evidenceConversations} c
         join ${nativeEvidenceReferences} r on r.conversation_pk = c.pk
+        cross join lateral (
+          select coalesce((
+            select l.body->'evidence' from ${evidenceClassifications} l
+            where l.conversation_pk = c.pk and l.target = ${target}
+              and jsonb_typeof(l.body->'evidence') = 'array'
+          ), '[]'::jsonb) as ids
+        ) e
         cross join lateral jsonb_array_elements(coalesce(c.detail->'messages', '[]'::jsonb)) m
         join ${kakaoMessages} k on k.room_id = r.room_id and k.log_id = m->>'id'
         where c.source_id in (${sql.join(
           kakaoIds.map((id) => sql`${id}`),
           sql`,`,
         )})
-          and (m->>'anchor')::boolean
+          and (case when jsonb_array_length(e.ids) > 0
+            then e.ids @> jsonb_build_array(jsonb_build_object('id', m->>'id'))
+            else (m->>'anchor')::boolean end)
         order by (k.body->>'sortAt')::bigint`);
       for (const row of rows)
-        if (row.author_id && kakao(row.text ?? '').targets.includes(target))
+        if (row.author_id && (row.cited || kakao(row.text ?? '').targets.includes(target)))
           add(`kakao:${row.id}`, {
             key: `kakao:${row.room_id}:${row.author_id}`,
             source: 'kakao',
@@ -216,11 +228,16 @@ export class KeywordOpinions {
         id: string;
         author: string | null;
         own: string;
-        comments: { author?: string; text?: string }[] | null;
+        comments: { id?: string; author?: string; text?: string }[] | null;
+        cited: string[] | null;
       }>(sql`
         select f.source_id as id, f.detail->'post'->>'author' as author,
           concat_ws(E'\n', f.detail->'post'->>'title', f.detail->>'body') as own,
-          f.detail->'comments' as comments
+          f.detail->'comments' as comments,
+          (select jsonb_agg(x->>'id')
+            from jsonb_array_elements(coalesce(f.evaluations, f.detail->'evaluations', '[]'::jsonb)) v
+            cross join lateral jsonb_array_elements(coalesce(v->'evidence', '[]'::jsonb)) x
+            where v->>'target' = ${target}) as cited
         from ${forumPosts} f
         where f.source_id in (${sql.join(
           forumIds.map((id) => sql`${id}`),
@@ -233,6 +250,19 @@ export class KeywordOpinions {
         room: null,
       });
       for (const row of rows) {
+        if (row.cited?.length) {
+          const cited = new Set(row.cited);
+          const voices = [
+            ...(cited.has(row.id) && row.author ? [row.author] : []),
+            ...(row.comments ?? []).flatMap((comment) =>
+              comment.id && cited.has(comment.id) && comment.author ? [comment.author] : [],
+            ),
+          ];
+          if (voices.length) {
+            for (const name of voices) add(`pokergosu:${row.id}`, person(name));
+            continue;
+          }
+        }
         const writers = [
           ...(forum(row.own).targets.includes(target) && row.author ? [row.author] : []),
           ...(row.comments ?? []).flatMap((comment) =>

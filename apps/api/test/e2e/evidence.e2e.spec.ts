@@ -286,7 +286,20 @@ describe('authoritative PostgreSQL evidence and classifications', () => {
       expected: judged.expected,
       request_id: randomUUID(),
     });
-    expect((await store.options(id))[0]?.label).toBe('excluded');
+    const rejudged = (await store.options(id))[0];
+    expect(rejudged?.label).toBe('excluded');
+    // The cited messages stay with the AI verdict, so people are counted by who voiced it.
+    expect(rejudged?.evidence).toEqual([{ id: '3970073012646000642', quote: '티켓' }]);
+    if (!rejudged) throw Error('MISSING_OPTION');
+    await store.correct({
+      id,
+      service: 'APL',
+      verdict: 'neutral',
+      summary: '사람 판정',
+      expected: rejudged.expected,
+      request_id: randomUUID(),
+    });
+    expect((await store.options(id))[0]?.evidence).toBeUndefined();
   });
   it('preserves unknown legacy receipts and refuses to execute an old request ID', async () => {
     const requestId = randomUUID();

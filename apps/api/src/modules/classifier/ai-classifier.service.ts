@@ -180,7 +180,7 @@ export class AiClassifier implements OnModuleInit {
         ...common,
         evidence: evidence.map((e) => ({ log_id: e.id, quote: e.quote })),
       });
-    else await this.forum.save(common);
+    else await this.forum.save({ ...common, evidence });
     this.logger.log(
       {
         event: 'ai_classified',

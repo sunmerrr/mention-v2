@@ -272,10 +272,18 @@ export class ForumRepository {
         throw new AppError('HUMAN_REVIEW_EXISTS', '사람이 수정한 분류를 덮어쓸 수 없습니다.', 409);
       const at = new Date(),
         revision = row.revision + 1;
-      const { aspect: _aspect, strength: _strength, reason: _reason, ...base } = current;
+      const {
+        aspect: _aspect,
+        strength: _strength,
+        reason: _reason,
+        evidence: _evidence,
+        ...base
+      } = current;
       const next = {
         ...base,
         ...correctedOpinionDetail(current, input),
+        // Only an AI verdict names its post or comments; a person's label keeps none.
+        ...(input.origin === 'ai' && input.evidence ? { evidence: input.evidence } : {}),
         label: input.verdict,
         summary: input.summary,
         origin: input.origin,

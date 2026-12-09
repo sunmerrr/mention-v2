@@ -79,6 +79,12 @@ export interface Classification extends OpinionDetail {
   expected: string;
   room: string;
   at: number;
+  /**
+   * The messages (Kakao log ids) or post and comment ids an AI verdict rests on, so people are
+   * counted by who voiced the opinion rather than everyone who wrote the keyword. People's
+   * labels carry none.
+   */
+  evidence?: { id: string; quote: string }[];
   history: {
     at: string;
     origin: Origin | null;

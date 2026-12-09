@@ -150,3 +150,44 @@ it('names who wrote the keyword, per Kakao room and per Pokergosu nickname', asy
     ]),
   );
 });
+
+it('counts only the writers an AI verdict cited, when it cited any', async () => {
+  const read = await opinions(
+    [
+      row('kakao', 'a', '포커룰루', 'negative', ['룰루']),
+      row('pokergosu', '9', '포커룰루', 'positive', ['룰루']),
+    ],
+    {
+      // A cited message counts even without the keyword in it.
+      kakao: [
+        {
+          id: 'a',
+          room_id: '1',
+          room: '방1',
+          text: '진짜 짜증나',
+          author_id: 'u3',
+          name: '불만러',
+          cited: true,
+        },
+      ],
+      forum: [
+        {
+          id: '9',
+          author: '글쓴이',
+          own: '룰루 어때요',
+          comments: [
+            { id: 'c1', author: '추천러', text: '좋아요' },
+            { id: 'c2', author: '구경꾼', text: '룰루 저도 궁금' },
+          ],
+          cited: ['c1'],
+        },
+      ],
+    },
+  ).read(period);
+  expect(read.records.map(({ id, people }) => [id, people])).toEqual(
+    expect.arrayContaining([
+      ['a', ['kakao:1:u3']],
+      ['9', ['pokergosu:추천러']],
+    ]),
+  );
+});

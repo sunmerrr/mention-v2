@@ -13,5 +13,11 @@ export const forumCorrectionSchema = z.object({
   request_id: z.string().uuid(),
   origin: z.enum(['human', 'ai']).default('human'),
   ...opinionDetailSchema,
+  /** The post or comment ids and their quoted words an AI verdict rests on. */
+  evidence: z
+    .array(z.object({ id: z.string().min(1).max(100), quote: z.string().min(1).max(2000) }))
+    .min(1)
+    .max(5)
+    .optional(),
 });
 export type ForumCorrection = z.infer<typeof forumCorrectionSchema>;
