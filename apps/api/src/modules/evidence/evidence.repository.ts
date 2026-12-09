@@ -206,7 +206,7 @@ export class EvidenceRepository {
       return { id, unchanged: false };
     });
   }
-  async detail(id: string, window = { before: 15, after: 15 }): Promise<Detail> {
+  async detail(id: string, window = { before: 15, after: 15 }, q = ''): Promise<Detail> {
     id = await this.canonicalId(id);
     const [row] = await this.db
       .select({ detail: conversations.detail })
@@ -215,8 +215,19 @@ export class EvidenceRepository {
     if (!row) throw new AppError('NOT_FOUND', '저장된 대화를 찾을 수 없습니다.', 404);
     const detail = row.detail;
     if (!detail.contextPaging) return detail;
-    const before = Math.min(detail.before, window.before);
-    const after = Math.min(detail.after, window.after);
+    const hits = q
+      ? detail.messages.flatMap((m, i) =>
+          m.text?.toLowerCase().includes(q.toLowerCase()) ? [i] : [],
+        )
+      : [];
+    const before = Math.min(
+      detail.before,
+      Math.max(window.before, detail.before - (hits[0] ?? detail.before)),
+    );
+    const after = Math.min(
+      detail.after,
+      Math.max(window.after, (hits.at(-1) ?? -1) + 1 - (detail.messages.length - detail.after)),
+    );
     const messages = detail.messages.slice(
       detail.before - before,
       detail.messages.length - (detail.after - after),

@@ -113,8 +113,8 @@ export class MonitoringQueries {
     if (this.reader.classificationOptions) return this.reader.classificationOptions(id);
     return (await this.reader.classifications()).filter((item) => item.conversationId === id);
   }
-  detail(id: string) {
-    return this.reader.detail(id);
+  detail(id: string, q?: string) {
+    return this.reader.detail(id, q);
   }
   refresh() {
     return this.projection ? this.projection.refresh(true) : this.reader.refresh();

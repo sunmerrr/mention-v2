@@ -458,14 +458,13 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
             where regexp_replace(lower(normalize(keyword.word, NFKC)), '[[:space:]._\-]+', '', 'g') = ${mention}
           )`);
         }
-        if (input.q) {
-          // The list rows keep only a short preview, so the search reads the full saved messages.
-          conditions.push(sql`exists (
-            select 1 from ${evidenceConversations} e, jsonb_array_elements(e.detail->'messages') m(item)
-            where e.source_id = ${conversations.sourceId} and e.active
-              and position(lower(${input.q}) in lower(m.item->>'text')) > 0
-          )`);
-        }
+        const matchingMessages = input.q
+          ? sql`from ${evidenceConversations} e,
+                jsonb_array_elements(e.detail->'messages') with ordinality m(item, ord)
+                where e.source_id = ${conversations.sourceId} and e.active
+                and position(lower(${input.q}) in lower(m.item->>'text')) > 0`
+          : undefined;
+        if (matchingMessages) conditions.push(sql`exists (select 1 ${matchingMessages})`);
         if (input.target || input.label || input.status) {
           const filters = [eq(labels.conversationPk, conversations.pk)];
           if (input.target) filters.push(eq(labels.target, input.target));
@@ -514,12 +513,21 @@ export class ProjectionRepository implements OnApplicationShutdown, OnModuleInit
           if (before) conditions.push(before);
         }
         const rows = await tx
-          .select({ body: conversations.body })
+          .select({
+            body: conversations.body,
+            ...(matchingMessages && {
+              excerpt: sql<string>`(select substring(m.item->>'text' from
+                greatest(1, position(lower(${input.q}) in lower(m.item->>'text')) - 40)
+                for ${(input.q?.length ?? 0) + 120}) ${matchingMessages} order by m.ord limit 1)`,
+            }),
+          })
           .from(conversations)
           .where(and(...conditions))
           .orderBy(desc(conversations.occurredAt), desc(conversations.sourceId))
           .limit(input.limit + 1);
-        const items = rows.slice(0, input.limit).map((row) => row.body),
+        const items = rows
+            .slice(0, input.limit)
+            .map((row) => (row.excerpt ? { ...row.body, searchExcerpt: row.excerpt } : row.body)),
           last = items.at(-1);
         return {
           items,

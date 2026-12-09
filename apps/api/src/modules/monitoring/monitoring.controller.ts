@@ -104,12 +104,17 @@ export class MonitoringController {
     @Param('id') id: string,
     @Query('before') before: unknown,
     @Query('after') after: unknown,
+    @Query('q') q: unknown,
   ) {
     const limit = z.enum(['15', '30']).default('15');
-    return this.monitoring.detail(id, {
-      before: Number(limit.parse(before)),
-      after: Number(limit.parse(after)),
-    });
+    return this.monitoring.detail(
+      id,
+      {
+        before: Number(limit.parse(before)),
+        after: Number(limit.parse(after)),
+      },
+      z.string().max(100).optional().parse(q),
+    );
   }
   @Get('classifications') classifications(@Query() query: MonitoringListDto) {
     return this.monitoring.classifications(query);

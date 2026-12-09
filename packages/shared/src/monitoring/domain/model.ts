@@ -33,6 +33,7 @@ export interface Conversation {
   messageCount: number;
   lastAt?: number;
   contextPreview?: ContextPreview[];
+  searchExcerpt?: string;
 }
 export interface Target {
   name: string;

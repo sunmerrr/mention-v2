@@ -9,7 +9,7 @@ import type {
 import type { Conversation, Dataset, Scope } from '../domain/model';
 export interface MonitoringReader {
   read(): Promise<Dataset>;
-  detail(id: string): Promise<Detail>;
+  detail(id: string, q?: string): Promise<Detail>;
   classifications(): Promise<Classification[]>;
   classificationOptions?(id: string): Promise<Classification[]>;
   refresh(): Promise<Dataset>;

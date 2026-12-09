@@ -90,7 +90,7 @@ export class WebController {
         this.monitoring.conversations(query),
       classifications: (query: Parameters<MonitoringService['classifications']>[0]) =>
         this.monitoring.classifications(query),
-      detail: (id: string) => this.monitoring.detail(id),
+      detail: (id: string, q?: string) => this.monitoring.detail(id, undefined, q),
     };
     const local = isLocalRequest(request);
     const workspace = {

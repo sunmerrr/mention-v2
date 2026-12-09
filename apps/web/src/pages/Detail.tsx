@@ -2,7 +2,7 @@ import type { Classification, Message } from '@app/shared/monitoring/contracts/a
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronDown, ChevronUp, MessagesSquare } from 'lucide-react';
 import { Fragment, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
 import {
   EvaluationStatus,
@@ -69,7 +69,9 @@ export default function Detail() {
   const [visible, setVisible] = useState<{ id: string; before: number; after: number }>();
   const contextWindow =
     visible?.id === id ? { before: visible.before, after: visible.after } : undefined;
-  const query = useQuery(detailQuery(id, contextWindow));
+  const [params] = useSearchParams();
+  const q = params.get('q')?.trim().slice(0, 100) || '';
+  const query = useQuery(detailQuery(id, contextWindow, q));
   const classifications = useQuery({
     queryKey: ['classifications', 'conversation', id],
     queryFn: () =>
@@ -80,6 +82,7 @@ export default function Detail() {
   if (query.isPending) return <Pending />;
   if (query.isError) return <Failure error={query.error} retry={query.refetch} />;
   const { conversation: c, messages, limited, before, after } = query.data;
+  const hits = messages.filter((m) => q && m.text?.toLowerCase().includes(q.toLowerCase()));
   const { contextPaging } = query.data;
   const moreContext = (direction: 'before' | 'after') => {
     if (!contextPaging) return <ContextExpandButton controller={expansion} direction={direction} />;
@@ -150,6 +153,12 @@ export default function Detail() {
                   ? ' · 일부 맥락 미확보'
                   : ''}
             </Text>
+            {q && (
+              <Text as="p" size="2" mb="3">
+                ‘{q}’ 일치 발언 {hits.length}개{' '}
+                {hits[0] && <a href={`#message-${hits[0].id}`}>첫 발언 보기</a>}
+              </Text>
+            )}
             <div className="kakao-chat">
               {moreContext('before')}
               {messages.map((m, index) => {
@@ -167,6 +176,7 @@ export default function Detail() {
                 const bubble = (
                   <div
                     className="kakao-row"
+                    id={`message-${m.id}`}
                     data-own={m.own || undefined}
                     data-first={first || undefined}
                     data-anchor={m.anchor || undefined}
@@ -201,7 +211,9 @@ export default function Detail() {
                             <p className="message-copy">
                               <Highlight
                                 value={m.text || '본문이 없는 첨부 메시지'}
-                                keywords={Object.keys(c.keywords)}
+                                keywords={
+                                  q ? [q, ...Object.keys(c.keywords)] : Object.keys(c.keywords)
+                                }
                               />
                             </p>
                           )}
@@ -249,7 +261,10 @@ export default function Detail() {
                       </p>
                     )}
                     {m.background ? (
-                      <details className="kakao-background">
+                      <details
+                        className="kakao-background"
+                        open={hits.some((hit) => hit.id === m.id) || undefined}
+                      >
                         <summary>
                           {m.backgroundLabel || '사진·링크·홍보 추정 자료'} · {name} ·{' '}
                           {chatTime(m.time)}

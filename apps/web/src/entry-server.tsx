@@ -89,8 +89,13 @@ export async function render(
     });
   } else if (detail)
     await client.fetchQuery({
-      ...detailQuery(detail[1] ?? ''),
-      queryFn: () => queries.detail(detail[1] ?? ''),
+      ...detailQuery(
+        detail[1] ?? '',
+        undefined,
+        requestUrl.searchParams.get('q')?.slice(0, 100) || '',
+      ),
+      queryFn: () =>
+        queries.detail(detail[1] ?? '', requestUrl.searchParams.get('q')?.slice(0, 100)),
     });
   else if (['/conversations', '/reviews'].includes(requestUrl.pathname)) {
     const listInput = listSchema.parse({

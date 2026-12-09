@@ -21,6 +21,7 @@ import {
 } from '../design-system';
 import { relatedHref, useMenuOrigin } from '../navigation';
 import { conversationsQuery, overviewQuery, scopeFrom } from '../queries';
+import { Highlight } from './manage/Records';
 export function selectedEvaluation(
   item: Conversation,
   target: string,
@@ -271,12 +272,18 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
                             className="conversation-link"
                           >
                             <Text as="p" size="1" color="gray" mb="1">
-                              {evaluation?.[1].summary
-                                ? `${evaluation[0]} · 분류 요약`
-                                : '실제 발언'}
+                              {item.searchExcerpt
+                                ? '맥락에서 일치'
+                                : evaluation?.[1].summary
+                                  ? `${evaluation[0]} · 분류 요약`
+                                  : '실제 발언'}
                             </Text>
                             <Text as="p" className="preview-copy" size="2" weight="medium">
-                              {evaluation?.[1].summary || item.title}
+                              {item.searchExcerpt ? (
+                                <Highlight value={item.searchExcerpt} keywords={[q]} />
+                              ) : (
+                                evaluation?.[1].summary || item.title
+                              )}
                             </Text>
                             <Flex gap="2" mt="2" align="center">
                               <MessageSquareText size={12} />

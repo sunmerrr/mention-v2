@@ -191,10 +191,10 @@ export class MonitoringService {
     }
     return this.repository.asset(endpoint);
   }
-  detail(id: string, window?: { before: number; after: number }) {
+  detail(id: string, window?: { before: number; after: number }, q = '') {
     const valid = monitoringIdSchema.parse(id);
     if (config.MONITORING_EVIDENCE_BACKEND === 'postgres')
-      return this.evidence.detail(valid, window);
+      return this.evidence.detail(valid, window, q);
     return this.repository.read(`/api/conversations/${encodeURIComponent(valid)}`);
   }
 }
