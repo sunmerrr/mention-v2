@@ -19,7 +19,8 @@ const hash = (value: unknown) => createHash('sha256').update(stableJson(value)).
 type SettingsTransaction = Parameters<
   Parameters<ReturnType<typeof createDatabase>['db']['transaction']>[0]
 >[0];
-const exclusions = z.array(z.string().trim().min(1).max(200)).max(500);
+// Room notices and promos pile up; leave plenty of room past the first 500.
+const exclusions = z.array(z.string().trim().min(1).max(200)).max(2000);
 @Injectable()
 export class KeywordSettingsRepository {
   private connection?: ReturnType<typeof createDatabase>;
