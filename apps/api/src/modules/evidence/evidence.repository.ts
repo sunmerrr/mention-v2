@@ -481,12 +481,8 @@ export class EvidenceRepository {
           409,
         );
       if (origin === 'ai') {
-        // AI may fill an unreviewed label or re-judge its own label after the context changed,
-        // never a label a person set.
-        if (
-          current.body.origin === 'human' ||
-          (current.body.label !== 'unreviewed' && !current.body.stale)
-        )
+        // AI may fill an unreviewed label or re-judge an AI label, never a label a person set.
+        if (current.body.origin === 'human')
           throw new AppError(
             'HUMAN_REVIEW_EXISTS',
             '사람이 검토한 분류를 덮어쓸 수 없습니다.',

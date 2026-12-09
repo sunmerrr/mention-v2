@@ -258,6 +258,36 @@ describe('authoritative PostgreSQL evidence and classifications', () => {
       }),
     ).rejects.toThrow('사람이 검토');
   });
+  it('lets AI re-judge its own label', async () => {
+    const id = 'synthetic-ai';
+    await store.importBundle(bundle(id));
+    await store.publishMetadata(metadata(['synthetic-first', id]));
+    const ai = {
+      id,
+      service: 'APL',
+      origin: 'ai' as const,
+      evidence: [{ log_id: '3970073012646000642', quote: '티켓' }],
+    };
+    const first = (await store.options(id))[0];
+    if (!first) throw Error('MISSING_OPTION');
+    await store.correct({
+      ...ai,
+      verdict: 'neutral',
+      summary: 'AI 첫 판정',
+      expected: first.expected,
+      request_id: randomUUID(),
+    });
+    const judged = (await store.options(id))[0];
+    if (!judged) throw Error('MISSING_OPTION');
+    await store.correct({
+      ...ai,
+      verdict: 'excluded',
+      summary: 'AI 재판정',
+      expected: judged.expected,
+      request_id: randomUUID(),
+    });
+    expect((await store.options(id))[0]?.label).toBe('excluded');
+  });
   it('preserves unknown legacy receipts and refuses to execute an old request ID', async () => {
     const requestId = randomUUID();
     await store.importAudit('judgment-decisions', {
