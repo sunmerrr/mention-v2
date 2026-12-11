@@ -43,3 +43,33 @@ it('counts a word once per record, by period, source and keyword', () => {
   expect(find('24h', 'kakao', '포커룰루', '보상')).toBeUndefined();
   expect(find('7d', 'kakao', '포커룰루', '보상')).toBe(2);
 });
+
+it('leaves out grammar, sounds and counts by their shape, and keeps nouns that only look so', () => {
+  const text = [
+    '1등까지 빅에서 3시에 나는 까지 으로 인데 하지 들면 가면 헤헤 오우 이것도 그건',
+    '한명 몇장 두판 세번 3명중 있나요 안되네 같이 가능 추가',
+    '국가 결과 사이 보상 미션 토너',
+  ].join(' ');
+  const words = countHourlyWords(
+    [record(text, ['포커룰루'], 1), record(text, ['포커룰루'], 2)],
+    groups,
+    now,
+  )
+    .filter((w) => w.period === '24h' && w.target === '포커룰루')
+    .map((w) => w.word)
+    .sort();
+  expect(words).toEqual(['결과', '국가', '미션', '보상', '사이', '토너'].sort());
+});
+
+it('keeps at most 40 words per cloud', () => {
+  const text = Array.from(
+    { length: 50 },
+    (_, index) => `단어${String.fromCharCode(0xac01 + index)}`,
+  ).join(' ');
+  const words = countHourlyWords(
+    [record(text, ['APL'], 1), record(text, ['APL'], 2)],
+    groups,
+    now,
+  ).filter((w) => w.period === '24h' && w.target === 'APL');
+  expect(words).toHaveLength(40);
+});

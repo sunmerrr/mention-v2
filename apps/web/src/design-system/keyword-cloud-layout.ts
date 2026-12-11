@@ -20,8 +20,20 @@ export type CloudWord = CloudRow & {
   tone: number;
 };
 
-export function cloudFontSize(total: number, largest: number) {
-  return 13 + 25 * Math.sqrt(total / largest);
+const smallestFont = 12;
+const largestFont = 52;
+
+/** Spreads the counts shown, fewest to most, over 12-52px on a log scale, so 5 and 10 differ. */
+export function cloudFontSize(total: number, smallest: number, largest: number) {
+  if (largest <= smallest) return 20;
+  const share = Math.log(total / smallest) / Math.log(largest / smallest);
+  return smallestFont + (largestFont - smallestFont) * Math.min(1, Math.max(0, share));
+}
+
+/** The fewest and most counts among the words shown. */
+export function cloudCountRange(rows: readonly CloudRow[]) {
+  const totals = rows.map(({ total }) => Math.max(1, total));
+  return totals.length ? ([Math.min(...totals), Math.max(...totals)] as const) : ([1, 1] as const);
 }
 
 function wrapLabel(name: string, ctx: CanvasRenderingContext2D) {
@@ -50,13 +62,13 @@ export async function layoutKeywordCloud(rows: CloudRow[], font: string) {
   const mask = document.createElement('canvas');
   const ctx = mask.getContext('2d');
   if (!ctx) return undefined;
-  const largest = rows[0]?.total || 1;
+  const [smallest, largest] = cloudCountRange(rows);
   const layout = new CloudLayout()
     .overflow(false)
     .strategy('rectangular')
     .random(() => 0.5);
   const sprites = rows.map((row, index) => {
-    const fontSize = cloudFontSize(row.total, largest);
+    const fontSize = cloudFontSize(row.total, smallest, largest);
     ctx.font = `700 ${fontSize}px ${font}`;
     const lines = wrapLabel(row.name, ctx);
     const lineHeight = fontSize * 1.24;

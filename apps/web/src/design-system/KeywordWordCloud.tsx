@@ -5,6 +5,7 @@ import { useChartMotion } from './chart-interaction';
 import {
   type CloudRow,
   type CloudWord,
+  cloudCountRange,
   cloudFontSize,
   layoutKeywordCloud,
   type PlacedCloud,
@@ -13,13 +14,13 @@ import {
 } from './keyword-cloud-layout';
 
 function KeywordLinks({ rows }: { rows: CloudRow[] }) {
-  const largest = rows[0]?.total || 1;
+  const [smallest, largest] = cloudCountRange(rows);
   return rows.map(({ name, href, total, related }, index) => {
     const props = {
       className: 'ds-keyword-cloud-fallback-word',
       'data-tone': index % 5,
       'data-related': related || undefined,
-      style: { fontSize: cloudFontSize(total, largest) * 0.75 },
+      style: { fontSize: cloudFontSize(total, smallest, largest) * 0.75 },
       children: name,
     };
     return href ? (
