@@ -80,6 +80,34 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
     else next.delete(key);
     setParams(next, { replace: true });
   }
+  const searchField = (
+    <form
+      key={q}
+      onSubmit={(event) => {
+        // Searches on Enter, not on every keystroke, to keep requests few.
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get('q') ?? '').trim(),
+          next = new URLSearchParams(params);
+        if (value) next.set('q', value);
+        else next.delete('q');
+        setParams(next, { replace: true });
+      }}
+    >
+      <TextField.Root
+        className="filter-search"
+        name="q"
+        type="search"
+        aria-label="대화 내용 검색"
+        placeholder="대화 내용 검색"
+        maxLength={100}
+        defaultValue={q}
+      >
+        <TextField.Slot>
+          <Search size={14} />
+        </TextField.Slot>
+      </TextField.Root>
+    </form>
+  );
   const classificationFilters = (
     <>
       <Select.Root
@@ -132,32 +160,10 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
             ))}
         </Select.Content>
       </Select.Root>
-      <form
-        key={q}
-        onSubmit={(event) => {
-          // Searches on Enter, not on every keystroke, to keep requests few.
-          event.preventDefault();
-          const value = String(new FormData(event.currentTarget).get('q') ?? '').trim(),
-            next = new URLSearchParams(params);
-          if (value) next.set('q', value);
-          else next.delete('q');
-          setParams(next, { replace: true });
-        }}
-      >
-        <TextField.Root
-          name="q"
-          type="search"
-          aria-label="대화 내용 검색"
-          placeholder="대화 내용 검색"
-          maxLength={100}
-          defaultValue={q}
-        >
-          <TextField.Slot>
-            <Search size={14} />
-          </TextField.Slot>
-        </TextField.Root>
-      </form>
-      <Flex align="center" gap="1">
+      <Flex align="center" gap="1" className="filter-period">
+        <Text size="1" color="gray">
+          기간
+        </Text>
         <TextField.Root
           type="date"
           aria-label="기간 시작일"
@@ -184,8 +190,13 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
         <PageHeader
           title={mention ? `${mention} 언급 대화` : '대화 목록'}
           description="기준 발언과 앞뒤 맥락을 한 대화로 읽습니다."
-          actions={<Filters metadata={metadata.data?.metadata}>{classificationFilters}</Filters>}
-        />
+        >
+          <Box className="page-header-filters">
+            <Filters metadata={metadata.data?.metadata} leading={searchField}>
+              {classificationFilters}
+            </Filters>
+          </Box>
+        </PageHeader>
       )}
       <Card className="section-card">
         <Flex align="center" justify="between" gap="3" mb="4" wrap="wrap">
@@ -195,7 +206,12 @@ export default function Conversations({ embedded = false }: { embedded?: boolean
               {total}개 대화 · 발송 시각 기준
             </Text>
           </Box>
-          {embedded && <FilterBar>{classificationFilters}</FilterBar>}
+          {embedded && (
+            <FilterBar>
+              {searchField}
+              {classificationFilters}
+            </FilterBar>
+          )}
         </Flex>
         {query.isPending ? (
           <Pending />

@@ -363,7 +363,7 @@ function PostFilters({
           />
         </Field>
       </Grid>
-      <Flex gap="2" mb="5">
+      <Flex gap="3" mb="5" align="center">
         <Button type="submit">조회</Button>
         <Button type="button" intent="quiet" onClick={() => onChange(new URLSearchParams())}>
           필터 초기화

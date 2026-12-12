@@ -6,11 +6,14 @@ import { Button, FilterBar, Select, TextField } from '../design-system';
 export function Filters({
   metadata,
   children,
+  leading,
   showTarget = true,
   maxDay,
 }: {
   metadata?: Metadata;
   children?: ReactNode;
+  /** Shown before the date, for the control a page's readers reach for first. */
+  leading?: ReactNode;
   showTarget?: boolean;
   /** Latest day the picker offers, as YYYY-MM-DD. */
   maxDay?: string;
@@ -24,7 +27,9 @@ export function Filters({
   }
   return (
     <FilterBar>
+      {leading}
       <TextField.Root
+        className="filter-day"
         type="date"
         aria-label="조회 날짜"
         value={search.get('day') || ''}
@@ -33,6 +38,7 @@ export function Filters({
       >
         <TextField.Slot>
           <CalendarDays size={14} />
+          날짜
         </TextField.Slot>
       </TextField.Root>
       {showTarget && (

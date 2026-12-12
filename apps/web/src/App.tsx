@@ -195,6 +195,8 @@ function WorkspaceApp() {
     location = useLocation(),
     navigate = useNavigate(),
     menu = useMenuOrigin(),
+    currentGroup = navGroups.find((group) => group.links.some(([path]) => path === menu)),
+    currentPage = currentGroup?.links.find(([path]) => path === menu)?.[1],
     visibleNavGroups = navGroups.map((group) => ({
       ...group,
       links: group.links.filter(([path]) => local || !localMenuPaths.has(path)),
@@ -214,7 +216,7 @@ function WorkspaceApp() {
           <Box className="mobile-navigation">
             <Select.Root value={menu} onValueChange={navigate}>
               <Select.Trigger aria-label="페이지 이동" style={{ width: '100%' }}>
-                {navGroups.flatMap((group) => group.links).find(([path]) => path === menu)?.[1] ??
+                {currentPage ??
                   (menu === '/bookmarks'
                     ? '중요 대화'
                     : menu === '/design-system'
@@ -249,14 +251,18 @@ function WorkspaceApp() {
               맥락을 읽고, 반응을 이해하세요.
             </Text>
             <Text as="p" size="1" color="gray" mt="4">
-              수집 상태는 수집·백업에서 확인하세요.
+              수집 상태는{' '}
+              <Link to="/operations" className="sidebar-link">
+                수집·백업
+              </Link>
+              에서 확인하세요.
             </Text>
           </Box>
         </aside>
         <main className="main">
           <Flex justify="between" align="center" mb="6" className="workspace-bar">
             <Text size="1" color="gray">
-              Mention / 분석 워크스페이스
+              {currentGroup ? `${currentGroup.label} / ${currentPage}` : 'Mention'}
             </Text>
             <Flex align="center" gap="4">
               <Badge color={writesEnabled ? 'jade' : 'gray'} variant="soft">

@@ -93,7 +93,14 @@ export default function Evidence() {
     <>
       <PageHeader
         title={`${target || '전체 키워드'} ${stance} 의견`}
-        description={`${from === through ? shortDay(from) : `${shortDay(from)} ~ ${shortDay(through)}`} · ${target ? `${target}에 대해 ` : ''}${stance}으로 분류된 카톡 대화와 포커고수 게시글입니다.`}
+        description={[
+          from &&
+            through &&
+            (from === through ? shortDay(from) : `${shortDay(from)} ~ ${shortDay(through)}`),
+          `${target ? `${target}에 대해 ` : ''}${stance ? `${stance}으로 분류된 ` : ''}카톡 대화와 포커고수 게시글입니다.`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       />
       <Card className="section-card">
         <Tabs.Root value={tab} onValueChange={select}>
@@ -112,7 +119,7 @@ export default function Evidence() {
               ) : kakao.isError ? (
                 <Failure error={kakao.error} retry={kakao.refetch} />
               ) : !conversations.length ? (
-                <Empty>이 기간에 {stance}으로 분류된 카톡 대화가 없습니다.</Empty>
+                <Empty>이 조건에 맞는 카톡 대화가 없습니다.</Empty>
               ) : (
                 <>
                   <Rows>
@@ -166,7 +173,7 @@ export default function Evidence() {
               ) : forum.isError ? (
                 <Failure error={forum.error} retry={forum.refetch} />
               ) : !posts.length ? (
-                <Empty>이 기간에 {stance}으로 분류된 포커고수 게시글이 없습니다.</Empty>
+                <Empty>이 조건에 맞는 포커고수 게시글이 없습니다.</Empty>
               ) : (
                 <>
                   <Rows>

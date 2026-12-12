@@ -241,36 +241,35 @@ a {
   }
 }
 @media (max-width: 1000px) {
-  .workspace {
-    grid-template-columns: 185px minmax(0, 1fr);
-  }
-  .sidebar {
-    padding-inline: 12px;
-  }
-  .main {
-    padding-inline: 24px;
-  }
-}
-@media (max-width: 760px) {
+  /* Below this width the sidebar squeezed tables off-screen, so it becomes a one-row top bar. */
   .workspace {
     display: block;
   }
   .sidebar {
     height: auto;
     position: static;
-    padding: 16px;
-    gap: 14px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 24px;
+    border-right: 0;
+    border-bottom: 1px solid var(--mention-border);
   }
-  .brand {
+  .sidebar .brand {
     margin: 0;
   }
   .nav-caption,
   .sidebar-bottom {
     display: none;
   }
-  .sidebar nav {
-    display: flex;
-    gap: 5px;
+  .main {
+    padding-inline: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    padding: 12px 16px;
   }
   .nav-item {
     padding: 9px 10px;
@@ -471,12 +470,52 @@ mark {
 .mobile-navigation {
   display: none;
 }
-@media (max-width: 760px) {
+@media (max-width: 1000px) {
   .mobile-navigation {
     display: block;
+    flex: 1;
+    min-width: 0;
+    max-width: 280px;
   }
   .sidebar nav {
     display: none;
+  }
+}
+.sidebar-link {
+  color: var(--mention-text-action);
+}
+.sidebar-link:hover {
+  text-decoration: underline;
+}
+
+/* A page with many filters gives them their own row under the title, read left to right. */
+.page-header-filters {
+  flex-basis: 100%;
+}
+.page-header-filters .scope-controls {
+  justify-content: flex-start;
+}
+.scope-controls .filter-day {
+  max-width: 200px;
+}
+.scope-controls .filter-search {
+  width: 260px;
+  max-width: none;
+}
+.filter-day .rt-TextFieldSlot {
+  color: var(--mention-text-secondary);
+  font-size: var(--mention-font-caption);
+  gap: 6px;
+}
+.filter-period {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .page-header-filters .scope-controls > form {
+    flex-basis: 100%;
+  }
+  .scope-controls .filter-search {
+    width: 100%;
   }
 }
 

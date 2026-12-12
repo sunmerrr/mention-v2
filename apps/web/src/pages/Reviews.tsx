@@ -111,7 +111,7 @@ export default function Reviews() {
                           aria-label={`${item.target} 대화 맥락 보기`}
                           to={relatedHref(`/conversations/${item.conversationId}`, menu)}
                         >
-                          <Text as="p" size="2">
+                          <Text as="p" size="2" color={item.summary ? undefined : 'gray'}>
                             {item.summary || '별도 메모 없음'}
                           </Text>
                         </Link>
