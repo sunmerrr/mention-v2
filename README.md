@@ -2,15 +2,11 @@
 
 카카오톡 오픈채팅과 포커고수의 대화를 수집하고 키워드별 여론을 보여주는 팀 대시보드입니다. 운영 환경은 NestJS·Fastify, React·Vite SSR, PostgreSQL 16·Drizzle을 사용합니다. API, 수집, 집계는 동일한 Docker 이미지에서 역할을 나눠 실행합니다. [운영 이전 기록](docs/MIGRATION-STATUS.md)
 
-```mermaid
-flowchart LR
-    Owner["Mac의 카카오톡 연결 프로세스"] -->|"역방향 SSH · connection.sock"| Ingest["Node 수집"]
-    Extension["포커고수 Chrome 확장"] -->|"인증된 수집 API"| Ingest
-    Ingest --> PG[("PostgreSQL")]
-    PG <-->|"맥락 저장 · 여론 집계"| Worker["Node 분석 워커"]
-    PG -->|"완료된 집계 조회"| API["NestJS API · React SSR"]
-    API --> Edge["Cloudflare · 대시보드"]
-```
+## 운영 연결 구조
+
+![카카오톡 연결 프로세스와 포커고수 확장이 수집 서버에 데이터를 전달하고, 분석 워커와 대시보드가 PostgreSQL에 연결되는 흐름](docs/architecture/connection-flow.png)
+
+점선은 요청 방향, 실선은 데이터 전달 방향입니다. 카톡은 수집 서버가 Mac의 연결 프로세스에 이벤트를 요청하고, 포커고수는 Chrome 확장이 수집 API로 글을 보냅니다. [확대 가능한 SVG](docs/architecture/connection-flow.svg)
 
 로컬 개발에는 Node 24.14.0과 pnpm 9.15.9를 사용합니다. 운영 구성은 `apps/deploy/docker-compose.yml`을 참고하세요. 배포 변경 전에는 `pnpm verify:full`을 실행합니다. [서버 구성과 lenkins 설정](docs/SERVER-CONSOLIDATION.md) · [개발 결정](DECISIONS.md) · [보안 기준](docs/BOILERPLATE-BASELINE.md)
 
