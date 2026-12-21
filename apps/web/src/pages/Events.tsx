@@ -1,4 +1,5 @@
 import {
+  type EventDay,
   type EventLabel,
   type EventListPayload,
   type EventOpinionsPayload,
@@ -86,10 +87,22 @@ function defaultOccurrence(list: EventListPayload, seriesId: string) {
   )?.id;
 }
 
-function Coverage({ phase, source }: { phase: EventPhaseSummary; source: HourlySource }) {
+function Coverage({
+  phase,
+  source,
+  days,
+}: {
+  phase: EventPhaseSummary;
+  source: HourlySource;
+  days: EventDay[];
+}) {
   const own = phase.sources[source];
   const window = own.window;
   if (!window || window.status === 'upcoming') return null;
+  // A collected day with nothing at all means the collection was down, not a quiet day.
+  const silent = days.filter(
+    (day) => day.phase === phase.key && (source === 'kakao' ? day.messages : day.forumPosts) === 0,
+  );
   return (
     <Text as="p" size="1" color="gray">
       {sourceNames[source]} 실제 수집 {number(own.collectedDays)}일 / 구간 {number(window.days)}일
@@ -100,6 +113,13 @@ function Coverage({ phase, source }: { phase: EventPhaseSummary; source: HourlyS
         </Text>
       )}
       {own.uncounted > 0 && ` · 수집 시작 전 날짜의 기록 ${number(own.uncounted)}건은 세지 않음`}
+      {silent.length > 0 && (
+        <Text color="amber">
+          {' '}
+          · {source === 'kakao' ? '메시지' : '글'} 0건인 날(수집 끊김 추정):{' '}
+          {silent.map(({ day }) => md(day)).join(', ')}
+        </Text>
+      )}
     </Text>
   );
 }
@@ -108,10 +128,12 @@ function PhaseCard({
   phase,
   target,
   source,
+  days,
 }: {
   phase: EventPhaseSummary;
   target: string;
   source: SourceFilter;
+  days: EventDay[];
 }) {
   const tally = tallyOf(phase, target, source);
   const own = phase.targets.find(({ name }) => name === target);
@@ -188,8 +210,8 @@ function PhaseCard({
             </Text>
           )}
           <div className="event-coverage">
-            {source !== 'pokergosu' && <Coverage phase={phase} source="kakao" />}
-            {source !== 'kakao' && <Coverage phase={phase} source="pokergosu" />}
+            {source !== 'pokergosu' && <Coverage phase={phase} source="kakao" days={days} />}
+            {source !== 'kakao' && <Coverage phase={phase} source="pokergosu" days={days} />}
             {phase.gaps.length > 0 && source !== 'pokergosu' && (
               <Text as="p" size="1" color="amber">
                 카톡 연결 재시작 {number(phase.gaps.length)}회 (
@@ -514,7 +536,13 @@ function Content({
       >
         <div className="event-phases">
           {data.phases.map((phase) => (
-            <PhaseCard key={phase.key} phase={phase} target={target} source={source} />
+            <PhaseCard
+              key={phase.key}
+              phase={phase}
+              target={target}
+              source={source}
+              days={data.days}
+            />
           ))}
         </div>
         <Disclosure title="집계 기준">
