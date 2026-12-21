@@ -1,22 +1,23 @@
+import type { HourlySource } from '@app/shared/monitoring/contracts/hourly';
 import {
   type EventDay,
   type EventLabel,
-  type EventListPayload,
-  type EventOpinionsPayload,
-  type EventPhaseKey,
   type EventPhaseSummary,
   type EventRecord,
   type EventTally,
   eventLabels,
-  eventPhaseNames,
-} from '@app/shared/monitoring/contracts/events';
-import type { HourlySource } from '@app/shared/monitoring/contracts/hourly';
+  type IssueListPayload,
+  type IssueOpinionsPayload,
+  type IssueWindowKey,
+  issueKindNames,
+  issueWindowNames,
+} from '@app/shared/monitoring/contracts/issues';
 import {
   type OpinionAspect,
   opinionAspectNames,
 } from '@app/shared/monitoring/domain/opinion-aspect';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Failure, labels, Pending, Sentiment, time } from '../components/ui';
 import {
@@ -34,6 +35,7 @@ import {
   Table,
   Tabs,
   Text,
+  TextField,
 } from '../design-system';
 import { relatedHref } from '../navigation';
 import { api } from '../queries';
@@ -46,10 +48,20 @@ const sourceOptions: { value: SourceFilter; label: string }[] = [
 ];
 const sourceNames: Record<HourlySource, string> = { kakao: '카톡', pokergosu: '포커고수' };
 const statusNames = { past: '끝남', ongoing: '진행 중', upcoming: '시작 전', none: '구간 없음' };
-const bandClasses: Record<EventPhaseKey, string> = {
+const bandClasses: Record<IssueWindowKey, string> = {
   before: 'event-band-before',
   during: 'event-band-during',
   after: 'event-band-after',
+  baseline: 'event-band-before',
+  period: 'event-band-during',
+};
+const windowName = (key: IssueWindowKey) => issueWindowNames[key];
+/** The windows that have begun, the issue period first for a period issue. */
+const started = (data: IssueOpinionsPayload) => {
+  const phases = data.phases.filter(
+    (phase) => phase.status === 'past' || phase.status === 'ongoing',
+  );
+  return data.issue.kind === 'period' ? [...phases].reverse() : phases;
 };
 const pageSize = 15;
 
@@ -66,7 +78,7 @@ function detailHref({ source, id }: EventRecord) {
     source === 'kakao'
       ? `/conversations/${encodeURIComponent(id)}`
       : `/posts/${encodeURIComponent(id)}`,
-    '/events',
+    '/issues',
   );
 }
 const tallyOf = (phase: EventPhaseSummary, target: string, source: SourceFilter) => {
@@ -75,17 +87,6 @@ const tallyOf = (phase: EventPhaseSummary, target: string, source: SourceFilter)
 };
 const humanTotal = (tally: EventTally) =>
   eventLabels.reduce((sum, label) => sum + tally.human[label], 0);
-
-/** Where the occurrence stands today: the running one, else the next, else the latest. */
-function defaultOccurrence(list: EventListPayload, seriesId: string) {
-  const series = list.series.find(({ id }) => id === seriesId);
-  const items = series?.occurrences ?? [];
-  return (
-    items.find(({ start, end }) => start <= list.today && list.today <= end) ??
-    items.find(({ start }) => start > list.today) ??
-    items.at(-1)
-  )?.id;
-}
 
 function Coverage({
   phase,
@@ -138,16 +139,16 @@ function PhaseCard({
   const tally = tallyOf(phase, target, source);
   const own = phase.targets.find(({ name }) => name === target);
   const stance = (label: EventLabel) => tally?.counts[label] ?? 0;
-  const started = phase.status === 'past' || phase.status === 'ongoing';
+  const begun = phase.status === 'past' || phase.status === 'ongoing';
   return (
     <section
       className="event-phase"
       data-phase={phase.key}
-      aria-label={`${eventPhaseNames[phase.key]} 구간`}
+      aria-label={`${windowName(phase.key)} 구간`}
     >
       <Flex justify="between" align="center" gap="2" wrap="wrap">
         <Text size="4" weight="bold">
-          {eventPhaseNames[phase.key]}
+          {windowName(phase.key)}
         </Text>
         <Badge color={phase.status === 'ongoing' ? 'jade' : 'gray'} variant="soft">
           {statusNames[phase.status]}
@@ -155,9 +156,9 @@ function PhaseCard({
       </Flex>
       <Text as="p" size="1" color="gray">
         {phase.rule ? range(phase.rule.from, phase.rule.to) : '앞뒤 회차가 붙어 있어 구간 없음'}
-        {started && phase.to && phase.rule?.to !== phase.to && ` (오늘 ${md(phase.to)}까지 집계)`}
+        {begun && phase.to && phase.rule?.to !== phase.to && ` (오늘 ${md(phase.to)}까지 집계)`}
       </Text>
-      {!started || !tally ? (
+      {!begun || !tally ? (
         <Text as="p" size="2" color="gray" mt="3">
           {phase.status === 'upcoming' && phase.rule?.from
             ? `${md(phase.rule.from)}부터 집계합니다.`
@@ -230,7 +231,7 @@ function Daily({
   target,
   source,
 }: {
-  data: EventOpinionsPayload;
+  data: IssueOpinionsPayload;
   target: string;
   source: SourceFilter;
 }) {
@@ -240,7 +241,7 @@ function Daily({
   const rows: HourlyDatum[] = data.days.map((day) => {
     const datum: HourlyDatum = {
       hour: day.day,
-      label: `${md(day.day)}${day.phase ? ` · ${eventPhaseNames[day.phase]}` : ''}`,
+      label: `${md(day.day)}${day.phase ? ` · ${windowName(day.phase)}` : ''}`,
       negative: 0,
       positive: 0,
       other: 0,
@@ -268,7 +269,7 @@ function Daily({
           {
             from: phase.from,
             to: phase.to,
-            label: eventPhaseNames[phase.key],
+            label: windowName(phase.key),
             className: bandClasses[phase.key],
           },
         ]
@@ -294,7 +295,7 @@ function Daily({
           .filter((phase) => phase.from && phase.status !== 'upcoming')
           .map((phase) => (
             <Text key={phase.key} size="1" color="gray" data-phase={phase.key}>
-              {eventPhaseNames[phase.key]} {range(phase.from, phase.to)}
+              {windowName(phase.key)} {range(phase.from, phase.to)}
             </Text>
           ))}
         {missingUntil && (
@@ -307,17 +308,15 @@ function Daily({
   );
 }
 
-function Rooms({ data, source }: { data: EventOpinionsPayload; source: SourceFilter }) {
-  const phases = data.phases.filter(
-    (phase) => phase.status === 'past' || phase.status === 'ongoing',
-  );
+function Rooms({ data, source }: { data: IssueOpinionsPayload; source: SourceFilter }) {
+  const phases = started(data);
   if (!phases.length) return <Empty>아직 집계할 구간이 없습니다.</Empty>;
   return (
     <Tabs.Root defaultValue={phases[0]?.key}>
       <Tabs.List>
         {phases.map((phase) => (
           <Tabs.Trigger key={phase.key} value={phase.key}>
-            {eventPhaseNames[phase.key]}{' '}
+            {windowName(phase.key)}{' '}
             {number(phase.rooms.filter((room) => !source || room.source === source).length)}곳
           </Tabs.Trigger>
         ))}
@@ -366,10 +365,49 @@ function Rooms({ data, source }: { data: EventOpinionsPayload; source: SourceFil
   );
 }
 
-function Aspects({ data, target }: { data: EventOpinionsPayload; target: string }) {
-  const phases = data.phases.filter(
-    (phase) => phase.status === 'past' || phase.status === 'ongoing',
+/** Where the negative opinions of one window went: how many, how many clear, how many unfair. */
+function negativeShare(phase: EventPhaseSummary, target: string) {
+  const aspects = phase.targets.find(({ name }) => name === target)?.aspects ?? [];
+  const sum = (pick: (row: (typeof aspects)[number]) => number) =>
+    aspects.reduce((total, row) => total + pick(row), 0);
+  const fairness = aspects.find(({ aspect }) => aspect === 'fairness');
+  return {
+    negative: sum((row) => row.negative),
+    strong: sum((row) => row.strongNegative),
+    fairness: fairness?.negative ?? 0,
+    fairnessStrong: fairness?.strongNegative ?? 0,
+  };
+}
+
+function Fairness({ data, target }: { data: IssueOpinionsPayload; target: string }) {
+  const phases = started(data);
+  if (!phases.length) return null;
+  return (
+    <div className="issue-fairness">
+      {phases.map((phase) => {
+        const share = negativeShare(phase, target);
+        return (
+          <div key={phase.key} className="issue-fairness-item" data-phase={phase.key}>
+            <Text as="p" size="1" color="gray">
+              {windowName(phase.key)} · 두 출처 합산
+            </Text>
+            <Text as="p" size="2">
+              부정 <strong>{number(share.negative)}</strong>건 중 공정성·확률{' '}
+              <strong>{number(share.fairness)}</strong>건 (
+              <strong>{share.negative ? percent(share.fairness / share.negative) : '-'}</strong>)
+            </Text>
+            <Text as="p" size="1" color="gray">
+              뚜렷한 부정 {number(share.strong)}건 중 공정성 {number(share.fairnessStrong)}건
+            </Text>
+          </div>
+        );
+      })}
+    </div>
   );
+}
+
+function Aspects({ data, target }: { data: IssueOpinionsPayload; target: string }) {
+  const phases = started(data);
   const names = new Map<string, string>();
   for (const phase of phases)
     for (const { aspect } of phase.targets.find(({ name }) => name === target)?.aspects ?? [])
@@ -380,22 +418,18 @@ function Aspects({ data, target }: { data: EventOpinionsPayload; target: string 
           : '주제 미지정',
       );
   if (!names.size) return <Empty>부정·혼합 의견이 없습니다.</Empty>;
-  const cell = (phase: EventPhaseSummary, aspect: string) => {
-    const own = phase.targets
+  const row = (phase: EventPhaseSummary, aspect: string) =>
+    phase.targets
       .find(({ name }) => name === target)
-      ?.aspects.find((row) => (row.aspect ?? '') === aspect);
-    return own ? `${number(own.negative)}${own.mixed ? ` (+혼합 ${number(own.mixed)})` : ''}` : '0';
+      ?.aspects.find((item) => (item.aspect ?? '') === aspect);
+  const cell = (phase: EventPhaseSummary, aspect: string) => {
+    const own = row(phase, aspect);
+    if (!own) return '0';
+    return `${number(own.negative)}${own.strongNegative ? ` (뚜렷 ${number(own.strongNegative)})` : ''}${own.mixed ? ` +혼합 ${number(own.mixed)}` : ''}`;
   };
   const order = [...names.keys()].sort((a, b) => {
     const sum = (aspect: string) =>
-      phases.reduce(
-        (total, phase) =>
-          total +
-          (phase.targets
-            .find(({ name }) => name === target)
-            ?.aspects.find((row) => (row.aspect ?? '') === aspect)?.negative ?? 0),
-        0,
-      );
+      phases.reduce((total, phase) => total + (row(phase, aspect)?.negative ?? 0), 0);
     return sum(b) - sum(a);
   });
   return (
@@ -406,14 +440,14 @@ function Aspects({ data, target }: { data: EventOpinionsPayload; target: string 
             <Table.ColumnHeaderCell>주제</Table.ColumnHeaderCell>
             {phases.map((phase) => (
               <Table.ColumnHeaderCell key={phase.key}>
-                {eventPhaseNames[phase.key]} 부정
+                {windowName(phase.key)} 부정
               </Table.ColumnHeaderCell>
             ))}
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {order.map((aspect) => (
-            <Table.Row key={aspect}>
+            <Table.Row key={aspect} data-aspect={aspect || undefined}>
               <Table.RowHeaderCell>{names.get(aspect)}</Table.RowHeaderCell>
               {phases.map((phase) => (
                 <Table.Cell key={phase.key}>{cell(phase, aspect)}</Table.Cell>
@@ -426,6 +460,11 @@ function Aspects({ data, target }: { data: EventOpinionsPayload; target: string 
   );
 }
 
+const labelFilters: { value: '' | EventLabel; label: string }[] = [
+  { value: '', label: '모든 판정' },
+  ...eventLabels.map((value) => ({ value, label: labels[value] })),
+];
+
 function RecordList({ records }: { records: EventRecord[] }) {
   const [shown, setShown] = useState(pageSize);
   if (!records.length) return <Empty>이 조건에 맞는 기록이 없습니다.</Empty>;
@@ -436,6 +475,11 @@ function RecordList({ records }: { records: EventRecord[] }) {
           <li key={`${record.source}:${record.id}:${record.target}`}>
             <Flex gap="2" align="center" wrap="wrap">
               <Sentiment label={record.label} />
+              {record.strength === 'strong' && (
+                <Badge color="red" variant="outline">
+                  뚜렷한 의견
+                </Badge>
+              )}
               <Badge color="indigo" variant="soft">
                 {record.target}
               </Badge>
@@ -445,10 +489,15 @@ function RecordList({ records }: { records: EventRecord[] }) {
                 </Badge>
               )}
               {record.aspect && record.aspect in opinionAspectNames && (
-                <Badge color="gray" variant="soft">
+                <Badge color={record.aspect === 'fairness' ? 'amber' : 'gray'} variant="soft">
                   {opinionAspectNames[record.aspect as OpinionAspect]}
                 </Badge>
               )}
+              {record.matched.map((word) => (
+                <Badge key={word} color="gray" variant="outline">
+                  #{word}
+                </Badge>
+              ))}
               <Text size="1" color="gray">
                 {sourceNames[record.source]}
                 {record.source === 'kakao' && record.room ? ` · ${record.room}` : ''} ·{' '}
@@ -475,39 +524,133 @@ function Records({
   target,
   source,
 }: {
-  data: EventOpinionsPayload;
+  data: IssueOpinionsPayload;
   target: string;
   source: SourceFilter;
 }) {
-  const phases = data.phases.filter(
-    (phase) => phase.status === 'past' || phase.status === 'ongoing',
-  );
+  const [label, setLabel] = useState<'' | EventLabel>('');
+  const [search, setSearch] = useState('');
+  const phases = started(data);
   if (!phases.length) return <Empty>아직 집계할 구간이 없습니다.</Empty>;
+  const words = search.trim().toLowerCase();
   const pick = (phase: EventPhaseSummary) =>
     phase.records.filter(
-      (record) => record.target === target && (!source || record.source === source),
+      (record) =>
+        record.target === target &&
+        (!source || record.source === source) &&
+        (!label || record.label === label) &&
+        (!words || `${record.summary ?? ''} ${record.room ?? ''}`.toLowerCase().includes(words)),
     );
   return (
-    <Tabs.Root defaultValue={phases[0]?.key}>
-      <Tabs.List>
+    <Flex direction="column" gap="3">
+      <Flex gap="2" wrap="wrap" align="center">
+        <Select.Root
+          value={label || 'all'}
+          onValueChange={(value) => setLabel(value === 'all' ? '' : (value as EventLabel))}
+        >
+          <Select.Trigger aria-label="판정">
+            {labelFilters.find(({ value }) => value === label)?.label}
+          </Select.Trigger>
+          <Select.Content>
+            {labelFilters.map(({ value, label: name }) => (
+              <Select.Item key={name} value={value || 'all'}>
+                {name}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        <TextField.Root
+          aria-label="요지·방 이름에서 찾기"
+          placeholder="요지·방 이름에서 찾기"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </Flex>
+      <Tabs.Root defaultValue={phases[0]?.key}>
+        <Tabs.List>
+          {phases.map((phase) => (
+            <Tabs.Trigger key={phase.key} value={phase.key}>
+              {windowName(phase.key)} {number(pick(phase).length)}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
         {phases.map((phase) => (
-          <Tabs.Trigger key={phase.key} value={phase.key}>
-            {eventPhaseNames[phase.key]} {number(pick(phase).length)}
-          </Tabs.Trigger>
+          <Tabs.Content key={phase.key} value={phase.key} style={{ paddingTop: 12 }}>
+            {phase.recordTotal > phase.records.length && (
+              <Text as="p" size="1" color="amber" mb="2">
+                이 구간 기록 {number(phase.recordTotal)}건 중 부정·혼합·긍정 우선{' '}
+                {number(phase.records.length)}건만 목록에 있습니다. 위 숫자는 전체 기준입니다.
+              </Text>
+            )}
+            <RecordList key={`${target}:${source}:${label}:${words}`} records={pick(phase)} />
+          </Tabs.Content>
         ))}
-      </Tabs.List>
-      {phases.map((phase) => (
-        <Tabs.Content key={phase.key} value={phase.key} style={{ paddingTop: 12 }}>
-          {phase.recordTotal > phase.records.length && (
-            <Text as="p" size="1" color="amber" mb="2">
-              이 구간 기록 {number(phase.recordTotal)}건 중 부정·혼합·긍정 우선{' '}
-              {number(phase.records.length)}건만 목록에 있습니다. 위 숫자는 전체 기준입니다.
+      </Tabs.Root>
+    </Flex>
+  );
+}
+
+function Rules({ data }: { data: IssueOpinionsPayload }) {
+  return (
+    <Disclosure title="집계 기준">
+      <ul className="event-rules">
+        {data.rules.map((rule) => (
+          <li key={rule}>
+            <Text size="1" color="gray">
+              {rule}
+            </Text>
+          </li>
+        ))}
+        <li>
+          <Text size="1" color="gray">
+            정의 출처:{' '}
+            {data.stored === 'saved'
+              ? `저장된 정의 (revision ${data.revision})`
+              : '코드 기본값 (아직 저장한 정의 없음)'}
+          </Text>
+        </li>
+      </ul>
+    </Disclosure>
+  );
+}
+
+function Scope({ data }: { data: IssueOpinionsPayload }) {
+  const { issue } = data;
+  const tournament = issue.tournament;
+  return (
+    <Flex gap="2" wrap="wrap" align="center" className="issue-scope">
+      <Badge color="iris" variant="solid">
+        {issueKindNames[issue.kind]}
+      </Badge>
+      <Text size="2">대상 {issue.targets.join('·')}</Text>
+      {tournament && (
+        <Text size="2" color="gray">
+          · {tournament.occurrence.name} {md(tournament.occurrence.start)}~
+          {md(tournament.occurrence.end)}
+          {tournament.occurrence.venue ? ` · ${tournament.occurrence.venue}` : ''}
+        </Text>
+      )}
+      {issue.period && (
+        <>
+          <Text size="2" color="gray">
+            · 기간 {issue.period.start} ~ {issue.period.end ?? '열림(오늘까지)'}
+          </Text>
+          {issue.period.keywords.length > 0 && (
+            <Text size="2" color="gray">
+              · 하위 키워드 {issue.period.keywords.join('·')}
             </Text>
           )}
-          <RecordList key={`${target}:${source}`} records={pick(phase)} />
-        </Tabs.Content>
-      ))}
-    </Tabs.Root>
+          {issue.period.query && (
+            <Text size="2" color="gray">
+              · 검색어 '{issue.period.query}'
+            </Text>
+          )}
+          <Text size="2" color="gray">
+            · {issue.period.compare ? '앞 같은 길이 비교 기간 있음' : '비교 기간 없음'}
+          </Text>
+        </>
+      )}
+    </Flex>
   );
 }
 
@@ -516,10 +659,12 @@ function Content({
   target,
   source,
 }: {
-  data: EventOpinionsPayload;
+  data: IssueOpinionsPayload;
   target: string;
   source: SourceFilter;
 }) {
+  const period = data.issue.kind === 'period';
+  const sourceLabel = sourceOptions.find(({ value }) => value === source)?.label;
   return (
     <Flex direction="column" gap="4">
       {data.unknownTargets.length > 0 && (
@@ -529,12 +674,21 @@ function Content({
           </Callout.Text>
         </Callout.Root>
       )}
+      {data.unknownKeywords.length > 0 && (
+        <Callout.Root color="amber">
+          <Callout.Text>
+            대상의 키워드 그룹에 없는 하위 키워드라 잡히지 않습니다:{' '}
+            {data.unknownKeywords.join(', ')}
+          </Callout.Text>
+        </Callout.Root>
+      )}
       <ReportSection
         card
-        title={`${target} · 전/중/후 비교`}
-        description={`${data.occurrence.name} ${md(data.occurrence.start)}~${md(data.occurrence.end)}${data.occurrence.venue ? ` · ${data.occurrence.venue}` : ''} · 기준 ${data.today} · ${sourceOptions.find(({ value }) => value === source)?.label}`}
+        title={`${target} · ${period ? '이슈 기간' : '전/중/후 비교'}`}
+        description={`${data.issue.description ? `${data.issue.description} · ` : ''}기준 ${data.today} · ${sourceLabel}`}
       >
-        <div className="event-phases">
+        <Scope data={data} />
+        <div className="event-phases" data-count={data.phases.length}>
           {data.phases.map((phase) => (
             <PhaseCard
               key={phase.key}
@@ -545,47 +699,38 @@ function Content({
             />
           ))}
         </div>
-        <Disclosure title="집계 기준">
-          <ul className="event-rules">
-            {data.rules.map((rule) => (
-              <li key={rule}>
-                <Text size="1" color="gray">
-                  {rule}
-                </Text>
-              </li>
-            ))}
-            <li>
-              <Text size="1" color="gray">
-                정의 출처:{' '}
-                {data.stored === 'saved'
-                  ? `저장된 정의 (revision ${data.revision})`
-                  : '코드 기본값 (아직 저장한 정의 없음)'}
-              </Text>
-            </li>
-          </ul>
-        </Disclosure>
+        <Rules data={data} />
       </ReportSection>
       <ReportSection
         card
         title="일별 추이"
-        description="배경색은 구간, 회색은 수집 전(데이터 없음)입니다. 판단 제외는 빠집니다."
+        description={`${period ? '배경색은 이슈 기간·비교 기간' : '배경색은 구간'}, 회색은 수집 전(데이터 없음)입니다. 판단 제외는 빠집니다.`}
       >
         <Daily data={data} target={target} source={source} />
       </ReportSection>
       <ReportSection
         card
         title="방별 퍼짐"
-        description={`${data.series.targets.join('·')} 의견이 처음 나온 순서입니다. 한 대화에 대상이 둘이어도 한 번만 셉니다.`}
+        description={`${data.issue.targets.join('·')} 의견이 처음 나온 순서입니다. 한 대화에 대상이 둘이어도 한 번만 셉니다.`}
       >
         <Rooms data={data} source={source} />
       </ReportSection>
-      <ReportSection card title="주제별 부정" description={`${target} · 두 출처 합산 · 단위: 건`}>
+      <ReportSection
+        card
+        title={period ? '부정 측면 · 공정성' : '주제별 부정'}
+        description={`${target} · 두 출처 합산 · 단위: 건 · 괄호는 뚜렷한 부정`}
+      >
+        {period && <Fairness data={data} target={target} />}
         <Aspects data={data} target={target} />
       </ReportSection>
       <ReportSection
         card
-        title="근거 기록"
-        description="부정·혼합·긍정이 먼저, 그다음 최신 순입니다. 누르면 대화·글 상세로 갑니다."
+        title="근거 목록"
+        description={
+          period
+            ? '부정·혼합·긍정·중립 순(뚜렷한 의견과 공정성 먼저), 맨 뒤에 판단 제외까지 있습니다. 누르면 대화·글 상세로 갑니다.'
+            : '부정·혼합·긍정이 먼저, 그다음 최신 순입니다. 누르면 대화·글 상세로 갑니다.'
+        }
       >
         <Records data={data} target={target} source={source} />
       </ReportSection>
@@ -593,17 +738,22 @@ function Content({
   );
 }
 
-export default function Events() {
+export default function Issues() {
   const [params, setParams] = useSearchParams();
   const list = useQuery({
-    queryKey: ['events'],
-    queryFn: () => api<EventListPayload>('/api/events'),
+    queryKey: ['issues'],
+    queryFn: () => api<IssueListPayload>('/api/issues'),
   });
-  const seriesId = params.get('series') || list.data?.series[0]?.id || '';
-  const occurrenceId =
-    params.get('occurrence') || (list.data ? defaultOccurrence(list.data, seriesId) : '') || '';
-  const series = list.data?.series.find(({ id }) => id === seriesId);
-  const target = params.get('target') || series?.targets[0] || '';
+  const requested = params.get('issue');
+  const issue = useMemo(
+    () => list.data?.issues.find(({ id }) => id === requested) ?? list.data?.issues[0] ?? undefined,
+    [list.data, requested],
+  );
+  const issueId = issue?.id ?? '';
+  const target =
+    (issue?.targets.includes(params.get('target') ?? '') ? params.get('target') : null) ||
+    issue?.targets[0] ||
+    '';
   const [source, setSource] = useState<SourceFilter>('');
   const update = (next: Record<string, string | undefined>) => {
     const merged = new URLSearchParams(params);
@@ -613,53 +763,35 @@ export default function Events() {
     setParams(merged, { replace: true });
   };
   const read = useQuery({
-    queryKey: ['event-opinions', seriesId, occurrenceId],
-    queryFn: () =>
-      api<EventOpinionsPayload>(
-        `/api/events/${encodeURIComponent(seriesId)}/${encodeURIComponent(occurrenceId)}`,
-      ),
-    enabled: Boolean(seriesId && occurrenceId),
+    queryKey: ['issue-opinions', issueId],
+    queryFn: () => api<IssueOpinionsPayload>(`/api/issues/${encodeURIComponent(issueId)}`),
+    enabled: Boolean(issueId),
     placeholderData: keepPreviousData,
   });
   return (
     <>
       <PageHeader
-        title="이벤트"
-        description="대회 같은 이벤트 전·중·후의 여론을 같은 기준으로 비교합니다."
+        title="이슈"
+        description="등록한 특정 이슈 하나를 골라 그 이슈에 대한 여론만 봅니다. 대회형은 대회 전·중·후를, 기간형은 정한 기간의 추이·퍼짐·공정성 불만·근거를 보여 줍니다."
       />
       {list.isPending ? (
         <Pending />
       ) : list.isError ? (
         <Failure error={list.error} retry={list.refetch} />
-      ) : !list.data.series.length ? (
-        <Empty>정의된 이벤트가 없습니다.</Empty>
+      ) : !list.data.issues.length ? (
+        <Empty>수집 기간과 겹치는 등록 이슈가 없습니다.</Empty>
       ) : (
         <>
-          <Flex gap="2" wrap="wrap" align="center" mb="4">
+          <Flex gap="2" wrap="wrap" align="center" mb="2">
             <Select.Root
-              value={seriesId}
-              onValueChange={(value) =>
-                update({ series: value, occurrence: undefined, target: undefined })
-              }
+              value={issueId}
+              onValueChange={(value) => update({ issue: value, target: undefined })}
             >
-              <Select.Trigger aria-label="이벤트 시리즈" />
+              <Select.Trigger aria-label="이슈" />
               <Select.Content>
-                {list.data.series.map(({ id, name }) => (
+                {list.data.issues.map(({ id, name, kind }) => (
                   <Select.Item key={id} value={id}>
-                    {name}
-                  </Select.Item>
-                ))}
-              </Select.Content>
-            </Select.Root>
-            <Select.Root
-              value={occurrenceId}
-              onValueChange={(value) => update({ occurrence: value })}
-            >
-              <Select.Trigger aria-label="회차" />
-              <Select.Content>
-                {[...(series?.occurrences ?? [])].reverse().map(({ id, name, start, end }) => (
-                  <Select.Item key={id} value={id}>
-                    {name} ({start.slice(0, 4)} {md(start)}~{md(end)})
+                    {name} ({issueKindNames[kind]})
                   </Select.Item>
                 ))}
               </Select.Content>
@@ -667,7 +799,7 @@ export default function Events() {
             <Select.Root value={target} onValueChange={(value) => update({ target: value })}>
               <Select.Trigger aria-label="대상" />
               <Select.Content>
-                {(series?.targets ?? []).map((name) => (
+                {(issue?.targets ?? []).map((name) => (
                   <Select.Item key={name} value={name}>
                     {name}
                   </Select.Item>
@@ -690,6 +822,14 @@ export default function Events() {
               </Select.Content>
             </Select.Root>
           </Flex>
+          {list.data.hidden.length > 0 && (
+            <Text as="p" size="1" color="gray" mb="4">
+              수집 기간(카톡 {list.data.collectedFrom.kakao}~, 포커고수{' '}
+              {list.data.collectedFrom.pokergosu}~)과 하루도 겹치지 않아 숨긴 이슈{' '}
+              {number(list.data.hidden.length)}개:{' '}
+              {list.data.hidden.map(({ name }) => name).join(', ')}
+            </Text>
+          )}
           {read.isPending ? (
             <Pending />
           ) : read.isError ? (

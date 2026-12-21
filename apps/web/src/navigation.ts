@@ -7,7 +7,7 @@ const menuPaths = new Set([
   '/trending',
   '/live',
   '/keyword-opinions',
-  '/events',
+  '/issues',
   '/pokergosu',
   '/posts',
   '/conversations',

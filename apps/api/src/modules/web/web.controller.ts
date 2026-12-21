@@ -17,7 +17,7 @@ const pages = new Set([
   '/trending',
   '/live',
   '/keyword-opinions',
-  '/events',
+  '/issues',
   '/pokergosu',
   '/posts',
   '/conversations',
@@ -54,6 +54,8 @@ export class WebController {
         `${id ? `/conversations/${encodeURIComponent(id)}` : '/conversations'}${search ? `?${search}` : ''}`,
       );
     }
+    // Events became issues; the old address keeps working.
+    if (url.pathname === '/events') return reply.redirect('/issues');
     if (/^\/(photo|download)\//.test(url.pathname) || url.pathname === '/results.json') {
       const asset = await this.monitoring.asset(request.url);
       if (asset.disposition) reply.header('Content-Disposition', asset.disposition);

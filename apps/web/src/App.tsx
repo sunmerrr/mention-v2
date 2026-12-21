@@ -31,7 +31,7 @@ const imports = {
   topics: () => import('./pages/TopicBriefing'),
   hourly: () => import('./pages/HourlyOpinions'),
   keywordOpinions: () => import('./pages/KeywordOpinions'),
-  events: () => import('./pages/Events'),
+  issues: () => import('./pages/Issues'),
   conversations: () => import('./pages/Conversations'),
   reviews: () => import('./pages/Reviews'),
   detail: () => import('./pages/Detail'),
@@ -43,7 +43,7 @@ const DesignSystemCatalog = lazy(imports.designSystem),
   TopicBriefing = lazy(imports.topics),
   HourlyOpinions = lazy(imports.hourly),
   KeywordOpinions = lazy(imports.keywordOpinions),
-  Events = lazy(imports.events),
+  Issues = lazy(imports.issues),
   Pokergosu = lazy(imports.pokergosu),
   Conversations = lazy(imports.conversations),
   Reviews = lazy(imports.reviews),
@@ -55,7 +55,7 @@ export async function preloadRoute(path: string) {
   else if (path === '/trending') await imports.topics();
   else if (path === '/live') await imports.hourly();
   else if (path === '/keyword-opinions') await imports.keywordOpinions();
-  else if (path === '/events') await imports.events();
+  else if (path === '/issues') await imports.issues();
   else if (path === '/design-system') await imports.designSystem();
   else if (
     path === '/pokergosu' ||
@@ -80,7 +80,7 @@ const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string
       ['/pokergosu', '포커고수 여론'],
       ['/live', '실시간 여론'],
       ['/keyword-opinions', '키워드 여론'],
-      ['/events', '이벤트'],
+      ['/issues', '이슈'],
       ['/trends', '동향 분석'],
       ['/trending', '화제 브리핑'],
       // 일일 브리핑 (/briefing) is hidden from the menu for now; the page itself still opens.
@@ -288,7 +288,8 @@ function WorkspaceApp() {
                 <Route path="/trending" element={<TopicBriefing />} />
                 <Route path="/live" element={<HourlyOpinions />} />
                 <Route path="/keyword-opinions" element={<KeywordOpinions />} />
-                <Route path="/events" element={<Events />} />
+                <Route path="/issues" element={<Issues />} />
+                <Route path="/events" element={<Navigate replace to="/issues" />} />
                 <Route path="/evidence" element={<Evidence />} />
                 <Route path="/conversations" element={<Conversations />} />
                 <Route path="/conversations/:id" element={<Detail />} />

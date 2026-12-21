@@ -2,18 +2,25 @@ import { z } from 'zod';
 import type { HourlySource } from './hourly';
 
 /**
- * Events: a series of recurring tournaments (APL and the like) whose opinions are compared
- * before, during and after one occurrence. Only the occurrences are stored; the three phases
- * are always derived from the neighbouring occurrences of the same series, so adding the next
- * occurrence moves the previous one's "after" and the new one's "before" by itself.
+ * Issues: one specific matter whose opinions are read on their own page. Two kinds share one
+ * definition:
+ * - `tournament`: one occurrence of a recurring tournament (APL and the like) read before,
+ *   during and after it. The phases come from the neighbouring occurrences of the same
+ *   schedule, so adding the next occurrence moves this one's "after" by itself. Schedules are
+ *   reference data only; they are never listed as issues.
+ * - `period`: a stretch of days (open-ended until today when it has no end) read through some
+ *   keyword groups, optionally narrowed to sub-keywords or search words, with an optional
+ *   comparison period of the same length right before it.
  */
 const day = z.iso.date();
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/u, '영문 소문자·숫자·하이픈 id');
+const name = z.string().trim().min(1).max(100);
+const target = z.string().trim().min(1).max(80);
 
 export const eventOccurrenceSchema = z
   .object({
     id: slug,
-    name: z.string().trim().min(1).max(100),
+    name,
     /** Korean-time days, both included. */
     start: day,
     end: day,
@@ -22,17 +29,14 @@ export const eventOccurrenceSchema = z
   .refine(({ start, end }) => start <= end, '대회 시작일이 종료일보다 늦습니다.');
 export type EventOccurrence = z.infer<typeof eventOccurrenceSchema>;
 
+/** A tournament schedule: only used to derive the phases of a tournament issue. */
 export const eventSeriesSchema = z
   .object({
     id: slug,
-    name: z.string().trim().min(1).max(100),
-    /** Keyword-group names (keyword settings) whose opinions this series is read through. */
-    targets: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+    name,
     occurrences: z.array(eventOccurrenceSchema).min(1).max(200),
   })
   .superRefine((series, context) => {
-    if (new Set(series.targets).size !== series.targets.length)
-      context.addIssue({ code: 'custom', message: '대상이 중복됐습니다.' });
     if (new Set(series.occurrences.map(({ id }) => id)).size !== series.occurrences.length)
       context.addIssue({ code: 'custom', message: '회차 id가 중복됐습니다.' });
     const sorted = sortOccurrences(series.occurrences);
@@ -42,9 +46,52 @@ export const eventSeriesSchema = z
   });
 export type EventSeries = z.infer<typeof eventSeriesSchema>;
 
+const issueBase = {
+  id: slug,
+  name,
+  description: z.string().trim().max(300).optional(),
+  /** Keyword-group names (keyword settings) whose opinions the issue is read through. */
+  targets: z.array(target).min(1).max(20),
+};
+export const tournamentIssueSchema = z.object({
+  ...issueBase,
+  kind: z.literal('tournament'),
+  /** Schedule id and occurrence id in `series`. */
+  series: slug,
+  occurrence: slug,
+});
+export const periodIssueSchema = z.object({
+  ...issueBase,
+  kind: z.literal('period'),
+  start: day,
+  /** Null: open, read until today. */
+  end: day.nullable(),
+  /**
+   * Sub-keywords: only conversations and posts that matched one of these words count. Empty:
+   * every conversation and post with a judgement of the targets.
+   */
+  keywords: z.array(target).max(50),
+  /** Search words that must also appear in the messages or the post; empty for none. */
+  query: z.string().trim().max(100),
+  /** Also read the same number of days right before `start`, for comparison. */
+  compare: z.boolean(),
+});
+export const issueSchema = z.discriminatedUnion('kind', [tournamentIssueSchema, periodIssueSchema]);
+export type TournamentIssue = z.infer<typeof tournamentIssueSchema>;
+export type PeriodIssue = z.infer<typeof periodIssueSchema>;
+export type Issue = z.infer<typeof issueSchema>;
+export type IssueKind = Issue['kind'];
+export const issueKindNames: Record<IssueKind, string> = {
+  tournament: '대회형',
+  period: '기간형',
+};
+
 export const eventSourceSchema = z.enum(['kakao', 'pokergosu']);
-export const eventDefinitionsSchema = z
+export const issueDefinitionsSchema = z
   .object({
+    /** The issues people registered; only these are listed. */
+    issues: z.array(issueSchema).max(100),
+    /** Tournament schedules, read only to place the phases of tournament issues. */
     series: z.array(eventSeriesSchema).max(50),
     /**
      * First Korean day each source was collected. Days before it have no data, so they are
@@ -55,26 +102,65 @@ export const eventDefinitionsSchema = z
   .superRefine((value, context) => {
     if (new Set(value.series.map(({ id }) => id)).size !== value.series.length)
       context.addIssue({ code: 'custom', message: '시리즈 id가 중복됐습니다.' });
+    if (new Set(value.issues.map(({ id }) => id)).size !== value.issues.length)
+      context.addIssue({ code: 'custom', message: '이슈 id가 중복됐습니다.' });
+    for (const issue of value.issues) {
+      if (new Set(issue.targets).size !== issue.targets.length)
+        context.addIssue({ code: 'custom', message: `${issue.name}: 대상이 중복됐습니다.` });
+      if (issue.kind === 'tournament') {
+        const series = value.series.find(({ id }) => id === issue.series);
+        if (!series?.occurrences.some(({ id }) => id === issue.occurrence))
+          context.addIssue({
+            code: 'custom',
+            message: `${issue.name}: 없는 대회 회차입니다 (${issue.series}/${issue.occurrence}).`,
+          });
+      } else if (issue.end !== null && issue.start > issue.end)
+        context.addIssue({ code: 'custom', message: `${issue.name}: 시작일이 끝일보다 늦습니다.` });
+    }
   });
-export type EventDefinitions = z.infer<typeof eventDefinitionsSchema>;
+export type IssueDefinitions = z.infer<typeof issueDefinitionsSchema>;
 
 /** Body of the save request: the whole definition plus the revision it was edited from. */
-export const eventDefinitionsSaveSchema = z.object({
+export const issueDefinitionsSaveSchema = z.object({
   revision: z.number().int().min(0),
-  definitions: eventDefinitionsSchema,
+  definitions: issueDefinitionsSchema,
 });
 
 /**
- * Used until a definition is saved. APL's 2026 schedule from acepokerleague.com/series; the
- * 2027 schedule is not announced yet, so the Winter Games "after" phase stays open. Kakao
- * collection began 2026-11-03 and Pokergosu collection 2026-11-12 (first checked day in the DB).
+ * Used until a definition is saved. APL's 2026 schedule from acepokerleague.com/series is kept
+ * only to place the Winter Games phases; the 2027 schedule is not announced yet, so its "after"
+ * phase stays open. Kakao collection began 2026-11-03 and Pokergosu collection 2026-11-12
+ * (first checked day in the DB).
  */
-export const defaultEventDefinitions: EventDefinitions = {
+export const defaultIssueDefinitions: IssueDefinitions = {
+  issues: [
+    {
+      id: 'apl-winter-games-2026',
+      kind: 'tournament',
+      name: 'APL 윈터 게임즈 2026',
+      description: 'APL WINTER GAMES 전·중·후 여론 비교',
+      targets: ['APL', '포커룰루'],
+      series: 'apl',
+      occurrence: '2026-winter-games',
+    },
+    {
+      id: 'team-abuse',
+      kind: 'period',
+      name: '팀전 어뷰징',
+      description:
+        '포커룰루 팀전·길드·수집 이야기. 같은 팀 칩 몰아주기, 대리 플레이, 점수 몰이 같은 공정성 문제를 봅니다.',
+      targets: ['포커룰루'],
+      start: '2026-11-03',
+      end: null,
+      keywords: ['팀전', '길드', '수집'],
+      query: '',
+      compare: false,
+    },
+  ],
   series: [
     {
       id: 'apl',
       name: 'APL',
-      targets: ['APL', '포커룰루'],
       occurrences: [
         { id: '2026-osaka', name: 'APL OSAKA', start: '2026-02-19', end: '2026-02-23' },
         { id: '2026-taipei', name: 'APL TAIPEI', start: '2026-04-03', end: '2026-04-12' },
@@ -166,6 +252,65 @@ export function eventPhaseRules(
       after: phase('after', shiftDay(occurrence.end, 1), next ? shiftDay(next.start, -1) : null),
     },
   };
+}
+
+/** Every window an issue is read in: tournament phases, or a period and its comparison. */
+export const issueWindowKeys = ['before', 'during', 'after', 'baseline', 'period'] as const;
+export type IssueWindowKey = (typeof issueWindowKeys)[number];
+export const issueWindowNames: Record<IssueWindowKey, string> = {
+  ...eventPhaseNames,
+  baseline: '비교 기간',
+  period: '이슈 기간',
+};
+export interface IssueWindowRule {
+  key: IssueWindowKey;
+  from: string | null;
+  to: string | null;
+}
+/**
+ * A period issue's windows. The comparison period has as many days as have arrived of the
+ * issue period (an open period grows every day, and so does its comparison) and ends the day
+ * before it starts.
+ */
+export function periodWindowRules(
+  issue: Pick<PeriodIssue, 'start' | 'end' | 'compare'>,
+  today: string,
+): IssueWindowRule[] {
+  const period: IssueWindowRule = { key: 'period', from: issue.start, to: issue.end };
+  if (!issue.compare || issue.start > today) return [period];
+  const end = issue.end !== null && issue.end < today ? issue.end : today;
+  const length = dayCount(issue.start, end);
+  return [
+    {
+      key: 'baseline',
+      from: shiftDay(issue.start, -length),
+      to: shiftDay(issue.start, -1),
+    },
+    period,
+  ];
+}
+/** The days an issue covers by its rule; null ends are open. */
+export function issueRange(
+  issue: Issue,
+  series: readonly Pick<EventSeries, 'id' | 'occurrences'>[],
+): { from: string | null; to: string | null } {
+  if (issue.kind === 'period') return { from: issue.start, to: issue.end };
+  const schedule = series.find(({ id }) => id === issue.series);
+  if (!schedule) return { from: null, to: null };
+  const { phases } = eventPhaseRules(schedule, issue.occurrence);
+  return {
+    from: phases.before ? phases.before.from : (phases.during?.from ?? null),
+    to: phases.after ? phases.after.to : (phases.during?.to ?? null),
+  };
+}
+/** Whether an issue shares at least one day with what was collected up to today. */
+export function issueOverlapsCollection(
+  range: { from: string | null; to: string | null },
+  { collectedFrom, today }: { collectedFrom: string; today: string },
+) {
+  return (
+    (range.to === null || range.to >= collectedFrom) && (range.from === null || range.from <= today)
+  );
 }
 
 export type EventPhaseStatus = 'past' | 'ongoing' | 'upcoming';
@@ -262,6 +407,8 @@ export interface EventTally {
 export interface EventAspect {
   aspect: string | null;
   negative: number;
+  /** Negative opinions judged clear (`strong`), not a passing reaction. */
+  strongNegative: number;
   mixed: number;
   positive: number;
 }
@@ -298,10 +445,14 @@ export interface EventRecord {
   label: EventLabel;
   origin: 'ai' | 'human' | null;
   aspect: string | null;
+  /** `strong` or `light` on a positive, negative or mixed judgement. */
+  strength: string | null;
   summary: string | null;
   room: string | null;
   day: string;
   at: number;
+  /** The issue's sub-keywords this conversation or post matched; empty without sub-keywords. */
+  matched: string[];
 }
 export interface EventPhaseSource {
   /** The first collected day of the source (event settings). */
@@ -314,9 +465,9 @@ export interface EventPhaseSource {
   uncounted: number;
 }
 export interface EventPhaseSummary {
-  key: EventPhaseKey;
+  key: IssueWindowKey;
   /** The phase by the rule; null ends are open. */
-  rule: EventPhaseRule | null;
+  rule: IssueWindowRule | null;
   /** The days that have arrived, independent of collection; null before the phase begins. */
   from: string | null;
   to: string | null;
@@ -332,50 +483,69 @@ export interface EventPhaseSummary {
   rooms: EventRoom[];
   /** Kakao connection breaks recorded in the phase: messages around them may be missing. */
   gaps: { at: number; reason: string }[];
-  /** Opinion records (not excluded): negative, mixed, positive first, then the rest, newest first. */
+  /**
+   * The records behind the numbers: negative, mixed, positive, then the rest, clear opinions and
+   * fairness first, newest first. Excluded records are listed only for period issues (last),
+   * and never counted as opinions.
+   */
   records: EventRecord[];
-  /** All opinion records of the phase; `records` stops at the cap. */
+  /** All records `records` was taken from; it stops at the cap. */
   recordTotal: number;
 }
 export interface EventDay {
   day: string;
-  phase: EventPhaseKey | null;
+  phase: IssueWindowKey | null;
   /** Null on a day before the source was collected (no data, not zero). */
   messages: number | null;
   forumPosts: number | null;
   counts: { target: string; source: HourlySource; label: EventLabel; count: number }[];
 }
-export interface EventSeriesView {
+export interface IssueView {
   id: string;
   name: string;
+  kind: IssueKind;
+  description: string | null;
   targets: string[];
-  occurrences: (EventOccurrence & {
+  /** The days the issue covers by its rule; null ends are open. */
+  from: string | null;
+  to: string | null;
+  /** Tournament issues: the occurrence and its phases. */
+  tournament: {
+    series: { id: string; name: string };
+    occurrence: EventOccurrence;
     phases: Record<EventPhaseKey, EventPhaseRule | null>;
-  })[];
+  } | null;
+  /** Period issues: what narrows the records. */
+  period: Pick<PeriodIssue, 'start' | 'end' | 'keywords' | 'query' | 'compare'> | null;
 }
-export interface EventListPayload {
+export interface IssueListPayload {
   /** `default` until a definition is saved. */
   stored: 'default' | 'saved';
   revision: number;
   today: string;
   collectedFrom: Record<HourlySource, string>;
-  series: EventSeriesView[];
+  /** Registered issues that share a day with the collection. */
+  issues: IssueView[];
+  /** Registered issues left out because none of their days were collected. */
+  hidden: { id: string; name: string; from: string | null; to: string | null }[];
   /** The raw definition, for an editor to send back with `revision`. */
-  definitions: EventDefinitions;
+  definitions: IssueDefinitions;
 }
-export interface EventOpinionsPayload {
+export interface IssueOpinionsPayload {
   readAt: number;
   today: string;
   stored: 'default' | 'saved';
   revision: number;
-  series: { id: string; name: string; targets: string[] };
-  occurrence: EventOccurrence;
+  issue: IssueView;
+  /** Tournament issues: the neighbouring occurrences that place the phases. */
   previous: EventOccurrence | null;
   next: EventOccurrence | null;
   /** The rules in words, as the page shows them next to the numbers. */
   rules: string[];
-  /** Series targets that are not keyword groups now; nothing can be counted for them. */
+  /** Targets that are not keyword groups now; nothing can be counted for them. */
   unknownTargets: string[];
+  /** Sub-keywords that no target's keyword group has; they can never match. */
+  unknownKeywords: string[];
   phases: EventPhaseSummary[];
   days: EventDay[];
 }

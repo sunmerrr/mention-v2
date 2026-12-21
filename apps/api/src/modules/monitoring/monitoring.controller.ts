@@ -9,12 +9,14 @@ import { z } from 'zod';
 import { AppError } from '../../shared/errors/app-error.js';
 import { CorrectionDto } from './dto/correction.dto.js';
 import { MonitoringListDto, MonitoringScopeDto } from './dto/monitoring-query.dto.js';
-import { EventOpinions } from './event-opinions.js';
 import { HourlyOpinions } from './hourly-opinions.js';
 import { HourlyWords } from './hourly-words.js';
+import { IssueOpinions } from './issue-opinions.js';
 import { KeywordOpinions } from './keyword-opinions.js';
 import { MonitoringService } from './monitoring.service.js';
 import { isLocalRequest, mutationScope, requestOriginScope } from './mutation-scope.js';
+
+const issueId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/u);
 
 @Controller(['api/v1/monitoring', 'api'])
 export class MonitoringController {
@@ -23,23 +25,32 @@ export class MonitoringController {
     private readonly hourly: HourlyOpinions,
     private readonly hourlyWords: HourlyWords,
     private readonly keywords: KeywordOpinions,
-    private readonly events: EventOpinions,
+    private readonly issues: IssueOpinions,
   ) {}
-  @Get('events') eventList() {
-    return this.events.list();
+  // `events` is the address before issues replaced events; it answers the same for now.
+  @Get(['issues', 'events']) issueList() {
+    return this.issues.list();
   }
-  @Get('events/:series/:occurrence') eventOpinions(
+  @Get(['issues/:id', 'events/:id']) issueOpinions(@Param('id') id: string) {
+    if (!issueId.safeParse(id).success) throw new AppError('NOT_FOUND', '없는 이슈입니다.', 404);
+    return this.issues.read(id);
+  }
+  /** The old event address: the tournament issue registered for that occurrence. */
+  @Get('events/:series/:occurrence') async eventOpinions(
     @Param('series') series: string,
     @Param('occurrence') occurrence: string,
   ) {
-    const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/u);
-    const input = z.object({ series: id, occurrence: id }).safeParse({ series, occurrence });
-    if (!input.success) throw new AppError('NOT_FOUND', '없는 이벤트입니다.', 404);
-    return this.events.read(input.data.series, input.data.occurrence);
+    const input = z
+      .object({ series: issueId, occurrence: issueId })
+      .safeParse({ series, occurrence });
+    const id =
+      input.success && (await this.issues.findTournament(input.data.series, input.data.occurrence));
+    if (!id) throw new AppError('NOT_FOUND', '없는 이슈입니다.', 404);
+    return this.issues.read(id);
   }
-  @Put('events') saveEvents(@Body() input: unknown, @Req() request: FastifyRequest) {
+  @Put('issues') saveIssues(@Body() input: unknown, @Req() request: FastifyRequest) {
     mutationScope(request);
-    return this.events.save(input);
+    return this.issues.save(input);
   }
   @Get('hourly') hourlyOpinions() {
     return this.hourly.read();

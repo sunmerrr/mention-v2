@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
-import { EventSettingsRepository } from './event-settings.repository.js';
+import { IssueSettingsRepository } from './issue-settings.repository.js';
 import { KeywordSettingsRepository } from './keyword-settings.repository.js';
 @Module({
-  providers: [KeywordSettingsRepository, EventSettingsRepository],
-  exports: [KeywordSettingsRepository, EventSettingsRepository],
+  providers: [KeywordSettingsRepository, IssueSettingsRepository],
+  exports: [KeywordSettingsRepository, IssueSettingsRepository],
 })
 export class SettingsModule {}

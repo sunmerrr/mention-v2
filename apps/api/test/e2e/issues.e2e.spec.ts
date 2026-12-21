@@ -13,27 +13,48 @@ import {
   nativeEvidenceReferences,
 } from '../../src/db/schema.js';
 import { EvidenceRepository } from '../../src/modules/evidence/evidence.repository.js';
-import { EventOpinions } from '../../src/modules/monitoring/event-opinions.js';
-import { EventSettingsRepository } from '../../src/modules/settings/event-settings.repository.js';
+import { IssueOpinions } from '../../src/modules/monitoring/issue-opinions.js';
+import { IssueSettingsRepository } from '../../src/modules/settings/issue-settings.repository.js';
 import { KeywordSettingsRepository } from '../../src/modules/settings/keyword-settings.repository.js';
 import { config } from '../../src/shared/config/index.js';
 
 // Every record below is synthetic.
 const policy = {
   version: 1,
-  keywords: ['APL', '포커룰루'],
+  keywords: ['APL', '포커룰루', '팀전', '길드'],
   keyword_groups: [
     { id: 'apl', name: 'APL', kind: 'event', keywords: ['APL'] },
-    { id: 'lulu', name: '포커룰루', kind: 'service', keywords: ['포커룰루'] },
+    { id: 'lulu', name: '포커룰루', kind: 'service', keywords: ['포커룰루', '팀전', '길드'] },
   ],
   sources: { kakao: { disabled: [] }, pokergosu: { disabled: [] } },
 };
+const team = {
+  kind: 'period' as const,
+  targets: ['포커룰루'],
+  start: '2026-11-08',
+  end: null,
+  keywords: ['팀전'],
+  query: '',
+  compare: true,
+};
 const definitions = {
+  issues: [
+    {
+      id: 'second-issue',
+      kind: 'tournament' as const,
+      name: '합성 2회 이슈',
+      targets: ['APL', '포커룰루'],
+      series: 'synthetic',
+      occurrence: 'second',
+    },
+    { ...team, id: 'team', name: '합성 팀전' },
+    { ...team, id: 'team-q', name: '합성 팀전 검색', query: '몰아', compare: false },
+    { ...team, id: 'old', name: '수집 전 이슈', start: '2026-10-01', end: '2026-10-20' },
+  ],
   series: [
     {
       id: 'synthetic',
       name: '합성 대회',
-      targets: ['APL', '포커룰루'],
       occurrences: [
         { id: 'first', name: '합성 1회', start: '2026-11-01', end: '2026-11-02' },
         { id: 'second', name: '합성 2회', start: '2026-11-10', end: '2026-11-12' },
@@ -44,12 +65,12 @@ const definitions = {
 };
 const at = (stamp: string) => new Date(`${stamp}+09:00`);
 
-describe('event phase opinions on PostgreSQL', () => {
+describe('issue opinions on PostgreSQL', () => {
   let container: StartedPostgreSqlContainer,
     evidence: EvidenceRepository,
     keywords: KeywordSettingsRepository,
-    events: EventSettingsRepository,
-    opinions: EventOpinions;
+    issues: IssueSettingsRepository,
+    opinions: IssueOpinions;
   const previous = config.DATABASE_URL;
   beforeAll(async () => {
     container = await new PostgreSqlContainer('postgres:16-alpine').start();
@@ -62,8 +83,8 @@ describe('event phase opinions on PostgreSQL', () => {
     }
     evidence = new EvidenceRepository();
     keywords = new KeywordSettingsRepository();
-    events = new EventSettingsRepository();
-    opinions = new EventOpinions(evidence, events, keywords);
+    issues = new IssueSettingsRepository();
+    opinions = new IssueOpinions(evidence, issues, keywords);
     await keywords.importSnapshot({
       keyword_policy: policy,
       keyword_policy_token: 'synthetic-token',
@@ -89,13 +110,22 @@ describe('event phase opinions on PostgreSQL', () => {
         body: { sortAt: at(stamp).getTime(), text: '합성' } as never,
       })),
     );
-    const conversation = async (id: string, roomId: string, room: string) => {
+    const conversation = async (
+      id: string,
+      roomId: string,
+      room: string,
+      words: string[] = [],
+      text = '합성',
+    ) => {
       const [row] = await db
         .insert(evidenceConversations)
         .values({
           active: true,
           sourceId: id,
-          detail: { conversation: { room, keywords: {} }, messages: [] } as never,
+          detail: {
+            conversation: { room, keywords: Object.fromEntries(words.map((word) => [word, 1])) },
+            messages: [{ text }],
+          } as never,
           sourceDigest: 'a'.repeat(64),
         })
         .returning({ pk: evidenceConversations.pk });
@@ -139,20 +169,38 @@ describe('event phase opinions on PostgreSQL', () => {
       origin: 'ai',
       aspect: 'operation',
     });
+    // Team-play conversations: only the ones that matched 팀전 belong to the period issues.
+    const c7 = await conversation('c7', '101', '합성방1', ['팀전'], '같은 팀끼리 칩 몰아주기');
+    const c8 = await conversation('c8', '102', '합성방2', ['팀전', '포커룰루']);
+    const c9 = await conversation('c9', '101', '합성방1', ['길드']);
+    const c10 = await conversation('c10', '102', '합성방2', ['팀전']);
+    await judge(c7, 'c7', '포커룰루', 'negative', '2026-11-09T21:00:00', {
+      origin: 'ai',
+      aspect: 'fairness',
+      strength: 'strong',
+    });
+    await judge(c8, 'c8', '포커룰루', 'excluded', '2026-11-10T15:00:00', { origin: 'ai' });
+    await judge(c9, 'c9', '포커룰루', 'negative', '2026-11-09T12:00:00', {
+      origin: 'ai',
+      aspect: 'reward',
+    });
+    await judge(c10, 'c10', '포커룰루', 'neutral', '2026-11-06T12:00:00', { origin: 'ai' });
     const post = (
       id: string,
       publishedAt: string,
       label: string,
       origin: string,
       aspect?: string,
+      target = 'APL',
+      words = ['APL'],
     ) => ({
       sourceId: id,
       orderId: id,
       detail: { post: { id, publishedAt } } as never,
       evaluations: [
-        { target: 'APL', targetId: 'apl', label, origin, stale: false, summary: '합성', aspect },
+        { target, targetId: target, label, origin, stale: false, summary: '합성', aspect },
       ] as never,
-      keywords: ['APL'],
+      keywords: words,
       matched: true,
       searchText: '합성',
       checkedDay: '2026-11-06',
@@ -163,6 +211,7 @@ describe('event phase opinions on PostgreSQL', () => {
         post('9001', '2026.11.05 10:00:00', 'negative', 'ai'),
         post('9002', '2026.11.07 12:00:00', 'negative', 'human', 'operation'),
         post('9003', '2026.11.14 12:00:00', 'neutral', 'ai'),
+        post('9004', '2026.11.09 08:00:00', 'negative', 'human', 'fairness', '포커룰루', ['팀전']),
       ]);
     await db.insert(intakeGaps).values({
       consumer: 'synthetic',
@@ -175,37 +224,49 @@ describe('event phase opinions on PostgreSQL', () => {
   afterAll(async () => {
     await evidence?.close();
     await keywords?.close();
-    await events?.close();
+    await issues?.close();
     config.DATABASE_URL = previous;
     await container?.stop();
   });
 
   it('reads the code default until a definition is saved, then guards saves by revision', async () => {
     const list = await opinions.list(at('2026-12-21T12:00:00'));
-    expect(list).toMatchObject({ stored: 'default', revision: 0 });
-    expect(list.series[0]?.occurrences.at(-1)?.phases.before).toEqual({
+    expect(list).toMatchObject({ stored: 'default', revision: 0, hidden: [] });
+    expect(list.issues.map(({ id, kind }) => `${id}:${kind}`)).toEqual([
+      'apl-winter-games-2026:tournament',
+      'team-abuse:period',
+    ]);
+    expect(list.issues[0]?.tournament?.phases.before).toEqual({
       key: 'before',
       from: '2026-10-26',
       to: '2026-12-22',
     });
+    expect(list.issues[1]?.period).toMatchObject({ keywords: ['팀전', '길드', '수집'], end: null });
     await expect(
       opinions.save({
         revision: 0,
         definitions: {
           ...definitions,
-          series: [{ ...definitions.series[0], targets: ['없는대상'] }],
+          issues: [{ ...definitions.issues[1], targets: ['없는대상'] }],
         },
       }),
-    ).rejects.toMatchObject({ code: 'UNKNOWN_EVENT_TARGET' });
+    ).rejects.toMatchObject({ code: 'UNKNOWN_ISSUE_TARGET' });
     expect(await opinions.save({ revision: 0, definitions })).toEqual({ ok: true, revision: 1 });
     await expect(opinions.save({ revision: 0, definitions })).rejects.toMatchObject({
-      code: 'EVENT_SETTINGS_CONFLICT',
+      code: 'ISSUE_SETTINGS_CONFLICT',
     });
-    expect(await events.read()).toMatchObject({ stored: 'saved', revision: 1 });
+    expect(await issues.read()).toMatchObject({ stored: 'saved', revision: 1 });
+    const saved = await opinions.list(at('2026-11-15T12:00:00'));
+    expect(saved.issues.map(({ id }) => id)).toEqual(['second-issue', 'team', 'team-q']);
+    expect(saved.hidden).toEqual([
+      { id: 'old', name: '수집 전 이슈', from: '2026-10-01', to: '2026-10-20' },
+    ]);
+    expect(await opinions.findTournament('synthetic', 'second')).toBe('second-issue');
+    expect(await opinions.findTournament('synthetic', 'first')).toBeUndefined();
   });
 
   it('counts each phase only on collected days, keeping human, stale and uncounted apart', async () => {
-    const read = await opinions.read('synthetic', 'second', at('2026-11-15T12:00:00'));
+    const read = await opinions.read('second-issue', at('2026-11-15T12:00:00'));
     const [before, during, after] = read.phases;
     expect(before).toMatchObject({ key: 'before', from: '2026-11-03', to: '2026-11-09', days: 7 });
     expect(before?.sources.kakao).toMatchObject({
@@ -213,7 +274,8 @@ describe('event phase opinions on PostgreSQL', () => {
       uncounted: 1,
       window: { dataFrom: '2026-11-05', dataDays: 5, missingDays: 2 },
     });
-    expect(before?.sources.pokergosu).toMatchObject({ uncounted: 1, collectedDays: 1 });
+    // Posts on 11/07 and 11/09 (the team-play post) make two collected days.
+    expect(before?.sources.pokergosu).toMatchObject({ uncounted: 1, collectedDays: 2 });
     // The excluded room's five messages and the pre-collection message stay out.
     expect(before?.messages).toBe(5);
     const apl = before?.targets.find(({ name }) => name === 'APL');
@@ -236,14 +298,19 @@ describe('event phase opinions on PostgreSQL', () => {
     expect(
       before?.rooms.map(({ room, total, negative, positive }) => [room, total, negative, positive]),
     ).toEqual([
-      ['합성방1', 1, 1, 1],
-      ['합성방2', 2, 0, 0],
-      ['포커고수', 1, 1, 0],
+      ['합성방1', 3, 3, 1],
+      ['합성방2', 3, 0, 0],
+      ['포커고수', 2, 2, 0],
     ]);
+    // Clear opinions, then fairness, then newest; a tournament never lists excluded records.
     expect(before?.records.map(({ id, label }) => `${id}:${label}`)).toEqual([
+      'c7:negative',
+      '9004:negative',
+      'c9:negative',
       '9002:negative',
       'c2:negative',
       'c2:positive',
+      'c10:neutral',
       'c4:unreviewed',
       'c3:unreviewed',
     ]);
@@ -252,7 +319,7 @@ describe('event phase opinions on PostgreSQL', () => {
     expect(during?.targets[0]?.kakao.counts).toMatchObject({ excluded: 1, mixed: 1 });
     expect(during?.targets[0]?.kakao.completion).toBe(1);
     expect(during?.targets[0]?.aspects).toEqual([
-      { aspect: 'operation', negative: 0, mixed: 1, positive: 0 },
+      { aspect: 'operation', negative: 0, strongNegative: 0, mixed: 1, positive: 0 },
     ]);
     expect(during?.gaps).toHaveLength(1);
 
@@ -269,7 +336,53 @@ describe('event phase opinions on PostgreSQL', () => {
     expect(read.unknownTargets).toEqual([]);
   });
 
-  it('answers 404 for an occurrence that is not defined', async () => {
-    await expect(opinions.read('synthetic', 'third')).rejects.toMatchObject({ statusCode: 404 });
+  it('reads a period issue only through its sub-keywords, with a comparison before it', async () => {
+    const read = await opinions.read('team', at('2026-11-15T12:00:00'));
+    expect(read.issue).toMatchObject({ kind: 'period', from: '2026-11-08', to: null });
+    expect(read.previous).toBeNull();
+    expect(read.unknownKeywords).toEqual([]);
+    const [baseline, period] = read.phases;
+    // 11/08..11/15 is 8 days, so the comparison is 10/31..11/07.
+    expect(baseline).toMatchObject({ key: 'baseline', from: '2026-10-31', to: '2026-11-07' });
+    expect(baseline?.sources.kakao.window).toMatchObject({
+      dataFrom: '2026-11-05',
+      missingDays: 5,
+    });
+    expect(baseline?.targets[0]?.all).toMatchObject({ total: 1, counts: { neutral: 1 } });
+    expect(period).toMatchObject({ key: 'period', from: '2026-11-08', to: '2026-11-15', days: 8 });
+    const lulu = period?.targets[0];
+    // c9 matched only 길드 and c2 matched nothing, so neither counts.
+    expect(lulu?.kakao).toMatchObject({
+      total: 2,
+      opinions: 1,
+      counts: { negative: 1, excluded: 1 },
+      completion: 1,
+    });
+    expect(lulu?.pokergosu).toMatchObject({ total: 1, human: { negative: 1 } });
+    expect(lulu?.aspects).toEqual([
+      { aspect: 'fairness', negative: 2, strongNegative: 1, mixed: 0, positive: 0 },
+    ]);
+    expect(period?.rooms.map(({ room, total }) => `${room}:${total}`)).toEqual([
+      '포커고수:1',
+      '합성방1:1',
+    ]);
+    // The excluded record is listed last as evidence but never counted as an opinion.
+    expect(
+      period?.records.map(({ id, label, matched }) => `${id}:${label}:${matched.join('')}`),
+    ).toEqual(['c7:negative:팀전', '9004:negative:팀전', 'c8:excluded:팀전']);
+    expect(period?.records[0]).toMatchObject({ strength: 'strong', aspect: 'fairness' });
+    expect(read.days.map(({ phase }) => phase)).toContain('baseline');
+    expect(read.rules.some((rule) => rule.includes('하위 키워드(팀전)'))).toBe(true);
+  });
+
+  it('narrows a period issue further by search words in the messages', async () => {
+    const read = await opinions.read('team-q', at('2026-11-15T12:00:00'));
+    expect(read.phases.map(({ key }) => key)).toEqual(['period']);
+    expect(read.phases[0]?.records.map(({ id }) => id)).toEqual(['c7']);
+  });
+
+  it('answers 404 for an issue or an old event address that is not defined', async () => {
+    await expect(opinions.read('nope')).rejects.toMatchObject({ statusCode: 404 });
+    expect(await opinions.findTournament('synthetic', 'third')).toBeUndefined();
   });
 });
