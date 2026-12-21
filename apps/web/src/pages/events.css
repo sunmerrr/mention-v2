@@ -1,5 +1,5 @@
 /* Event phases page (pages/Events.tsx). Kept apart from style.css on purpose. */
-:root {
+.radix-themes {
   --event-band-before: color-mix(in srgb, var(--mention-chart-kakao) 9%, transparent);
   --event-band-during: color-mix(in srgb, var(--mention-chart-mixed) 16%, transparent);
   --event-band-after: color-mix(in srgb, var(--mention-chart-pokergosu) 10%, transparent);
@@ -121,16 +121,20 @@
 .event-rules li {
   padding: 2px 0;
 }
-/* Phase bands behind the daily chart (ChartBand.className). */
+/* Phase bands behind the daily chart (ChartBand.className); ReferenceArea defaults to half opacity. */
 .event-band-before .recharts-reference-area-rect {
   fill: var(--event-band-before);
+  fill-opacity: 1;
 }
 .event-band-during .recharts-reference-area-rect {
   fill: var(--event-band-during);
+  fill-opacity: 1;
 }
 .event-band-after .recharts-reference-area-rect {
   fill: var(--event-band-after);
+  fill-opacity: 1;
 }
 .event-band-missing .recharts-reference-area-rect {
   fill: var(--event-band-missing);
+  fill-opacity: 1;
 }
