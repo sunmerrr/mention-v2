@@ -35,36 +35,45 @@ export interface OpinionRow {
   hit: boolean;
 }
 
+export interface OpinionRowQuery {
+  from: string;
+  to: string;
+  labels: readonly string[];
+  /** Only these keyword groups; every group when absent. */
+  targets?: readonly string[];
+  /** Lower-cased search words; empty matches everything. */
+  q?: string;
+}
+type Database = Pick<NodePgDatabase, 'execute'>;
+const list = (values: readonly string[]) =>
+  sql.join(
+    values.map((value) => sql`${value}`),
+    sql`,`,
+  );
+
 /**
  * Every stored judgement of a Korean-day period from both sources, shared by the keyword and
- * event reports so they count the same records. Kakao conversations are dated by their
+ * issue reports so they count the same records. Kakao conversations are dated by their
  * classification time; Pokergosu posts by their Korean wall-clock publish time.
  */
-export async function readOpinionRows(
-  db: Pick<NodePgDatabase, 'execute'>,
-  input: {
-    from: string;
-    to: string;
-    labels: readonly string[];
-    /** Only these keyword groups; every group when absent. */
-    targets?: readonly string[];
-    /** Lower-cased search words; empty matches everything. */
-    q?: string;
-  },
+export async function readOpinionRows(db: Database, input: OpinionRowQuery) {
+  const [kakao, forum] = await Promise.all([
+    readKakaoOpinionRows(db, input),
+    readForumOpinionRows(db, input),
+  ]);
+  return [...kakao, ...forum];
+}
+
+/** Kakao conversations' judgements, dated by their classification time. */
+export async function readKakaoOpinionRows(
+  db: Database,
+  input: OpinionRowQuery,
 ): Promise<OpinionRow[]> {
   const { from, to } = input;
   const q = input.q ?? '';
-  const list = (values: readonly string[]) =>
-    sql.join(
-      values.map((value) => sql`${value}`),
-      sql`,`,
-    );
   const labels = list(input.labels.length ? input.labels : ['']);
-  const kakaoTargets = input.targets
+  const targets = input.targets
     ? sql`and k.target in (${list(input.targets.length ? input.targets : [''])})`
-    : sql``;
-  const forumTargets = input.targets
-    ? sql`and e->>'target' in (${list(input.targets.length ? input.targets : [''])})`
     : sql``;
   const { rows } = await db.execute<OpinionRow & Record<string, unknown>>(sql`
       select 'kakao' as source, c.source_id as id, k.target as target, k.label as label,
@@ -84,8 +93,22 @@ export async function readOpinionRows(
       left join ${nativeEvidenceReferences} r on r.conversation_pk = c.pk
       where k.occurred_at >= (${from}::date::timestamp at time zone 'Asia/Seoul')
         and k.occurred_at < ((${to}::date + 1)::timestamp at time zone 'Asia/Seoul')
-        and k.label in (${labels}) ${kakaoTargets}
-      union all
+        and k.label in (${labels}) ${targets}`);
+  return rows.map((row) => ({ ...row, at: Number(row.at) }));
+}
+
+/** Pokergosu posts' judgements, dated by their Korean wall-clock publish time. */
+export async function readForumOpinionRows(
+  db: Database,
+  input: OpinionRowQuery,
+): Promise<OpinionRow[]> {
+  const { from, to } = input;
+  const q = input.q ?? '';
+  const labels = list(input.labels.length ? input.labels : ['']);
+  const targets = input.targets
+    ? sql`and e->>'target' in (${list(input.targets.length ? input.targets : [''])})`
+    : sql``;
+  const { rows } = await db.execute<OpinionRow & Record<string, unknown>>(sql`
       select 'pokergosu' as source, p.source_id as id, e->>'target' as target,
         e->>'label' as label, to_char(p.published, 'YYYY-MM-DD') as day,
         (extract(epoch from p.published at time zone 'Asia/Seoul') * 1000)::float8 as at,
@@ -104,6 +127,6 @@ export async function readOpinionRows(
       ) p, jsonb_array_elements(p.evaluations) e
       where p.published >= ${from}::date::timestamp
         and p.published < (${to}::date + 1)::timestamp
-        and e->>'label' in (${labels}) ${forumTargets}`);
+        and e->>'label' in (${labels}) ${targets}`);
   return rows.map((row) => ({ ...row, at: Number(row.at) }));
 }

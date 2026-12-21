@@ -183,7 +183,7 @@ describe('issue definition validation', () => {
     const series = (occurrences: unknown[]) => ({
       issues: [],
       series: [{ id: 's', name: 'S', occurrences }],
-      collectedFrom: defaultIssueDefinitions.collectedFrom,
+      sources: defaultIssueDefinitions.sources,
     });
     const a = { id: 'a', name: 'A', start: '2026-01-01', end: '2026-01-05' };
     expect(

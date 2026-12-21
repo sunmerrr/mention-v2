@@ -1,4 +1,9 @@
 import path from 'node:path';
+import {
+  issueBriefing,
+  issueTableRows,
+  sourceLabel,
+} from '@app/shared/monitoring/domain/issue-report';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +19,11 @@ import {
 } from '../../src/db/schema.js';
 import { EvidenceRepository } from '../../src/modules/evidence/evidence.repository.js';
 import { IssueOpinions } from '../../src/modules/monitoring/issue-opinions.js';
+import {
+  defaultIssueSourceReaders,
+  type IssueRow,
+  type IssueSourceReader,
+} from '../../src/modules/monitoring/issue-sources.js';
 import { IssueSettingsRepository } from '../../src/modules/settings/issue-settings.repository.js';
 import { KeywordSettingsRepository } from '../../src/modules/settings/keyword-settings.repository.js';
 import { config } from '../../src/shared/config/index.js';
@@ -61,7 +71,24 @@ const definitions = {
       ],
     },
   ],
-  collectedFrom: { kakao: '2026-11-05', pokergosu: '2026-11-06' },
+  sources: [
+    {
+      id: 'kakao',
+      name: '카톡',
+      short: '카톡',
+      unit: '메시지',
+      detail: '/conversations/',
+      collectedFrom: '2026-11-05',
+    },
+    {
+      id: 'pokergosu',
+      name: '포커고수',
+      short: '포고',
+      unit: '글',
+      detail: '/posts/',
+      collectedFrom: '2026-11-06',
+    },
+  ],
 };
 const at = (stamp: string) => new Date(`${stamp}+09:00`);
 
@@ -277,24 +304,24 @@ describe('issue opinions on PostgreSQL', () => {
     // Posts on 11/07 and 11/09 (the team-play post) make two collected days.
     expect(before?.sources.pokergosu).toMatchObject({ uncounted: 1, collectedDays: 2 });
     // The excluded room's five messages and the pre-collection message stay out.
-    expect(before?.messages).toBe(5);
+    expect(before?.volume.kakao).toBe(5);
     const apl = before?.targets.find(({ name }) => name === 'APL');
-    expect(apl?.kakao).toMatchObject({
+    expect(apl?.bySource.kakao).toMatchObject({
       total: 3,
       opinions: 3,
       stale: 1,
       counts: { negative: 1, unreviewed: 2, positive: 0 },
       human: { negative: 1 },
     });
-    expect(apl?.kakao.completion).toBeCloseTo(1 / 3);
-    expect(apl?.pokergosu).toMatchObject({
+    expect(apl?.bySource.kakao?.completion).toBeCloseTo(1 / 3);
+    expect(apl?.bySource.pokergosu).toMatchObject({
       total: 1,
       counts: { negative: 1 },
       human: { negative: 1 },
     });
     expect(apl?.all).toMatchObject({ total: 4, counts: { negative: 2, unreviewed: 2 } });
     expect(apl?.perDay.kakao).toBe(1.5);
-    expect(apl?.per10kMessages).toBe(6000);
+    expect(apl?.per10k.kakao).toBe(6000);
     expect(
       before?.rooms.map(({ room, total, negative, positive }) => [room, total, negative, positive]),
     ).toEqual([
@@ -315,22 +342,26 @@ describe('issue opinions on PostgreSQL', () => {
       'c3:unreviewed',
     ]);
 
-    expect(during).toMatchObject({ status: 'past', days: 3, recordTotal: 1, messages: 4 });
-    expect(during?.targets[0]?.kakao.counts).toMatchObject({ excluded: 1, mixed: 1 });
-    expect(during?.targets[0]?.kakao.completion).toBe(1);
+    expect(during).toMatchObject({ status: 'past', days: 3, recordTotal: 1 });
+    expect(during?.volume).toEqual({ kakao: 4, pokergosu: 0 });
+    expect(during?.targets[0]?.bySource.kakao?.counts).toMatchObject({ excluded: 1, mixed: 1 });
+    expect(during?.targets[0]?.bySource.kakao?.completion).toBe(1);
     expect(during?.targets[0]?.aspects).toEqual([
       { aspect: 'operation', negative: 0, strongNegative: 0, mixed: 1, positive: 0 },
     ]);
     expect(during?.gaps).toHaveLength(1);
 
     expect(after).toMatchObject({ status: 'ongoing', from: '2026-11-13', to: '2026-11-15' });
-    expect(after?.targets[0]?.pokergosu.counts.neutral).toBe(1);
+    expect(after?.targets[0]?.bySource.pokergosu?.counts.neutral).toBe(1);
 
     expect(read.days).toHaveLength(13);
-    expect(read.days[0]).toMatchObject({ day: '2026-11-03', phase: 'before', messages: null });
+    expect(read.days[0]).toMatchObject({
+      day: '2026-11-03',
+      phase: 'before',
+      volume: { kakao: null, pokergosu: null },
+    });
     expect(read.days.find(({ day }) => day === '2026-11-05')).toMatchObject({
-      messages: 3,
-      forumPosts: null,
+      volume: { kakao: 3, pokergosu: null },
     });
     expect(read.rules.some((rule) => rule.includes('합성 1회'))).toBe(true);
     expect(read.unknownTargets).toEqual([]);
@@ -352,13 +383,13 @@ describe('issue opinions on PostgreSQL', () => {
     expect(period).toMatchObject({ key: 'period', from: '2026-11-08', to: '2026-11-15', days: 8 });
     const lulu = period?.targets[0];
     // c9 matched only 길드 and c2 matched nothing, so neither counts.
-    expect(lulu?.kakao).toMatchObject({
+    expect(lulu?.bySource.kakao).toMatchObject({
       total: 2,
       opinions: 1,
       counts: { negative: 1, excluded: 1 },
       completion: 1,
     });
-    expect(lulu?.pokergosu).toMatchObject({ total: 1, human: { negative: 1 } });
+    expect(lulu?.bySource.pokergosu).toMatchObject({ total: 1, human: { negative: 1 } });
     expect(lulu?.aspects).toEqual([
       { aspect: 'fairness', negative: 2, strongNegative: 1, mixed: 0, positive: 0 },
     ]);
@@ -379,6 +410,103 @@ describe('issue opinions on PostgreSQL', () => {
     const read = await opinions.read('team-q', at('2026-11-15T12:00:00'));
     expect(read.phases.map(({ key }) => key)).toEqual(['period']);
     expect(read.phases[0]?.records.map(({ id }) => id)).toEqual(['c7']);
+  });
+
+  it('reads a third source through its reader alone, with nothing named in code', async () => {
+    // A synthetic source that only exists in this test: its settings entry and its reader.
+    const row = (id: string, day: string, label: string, extra: Partial<IssueRow> = {}) => ({
+      source: 'discord',
+      id,
+      target: '포커룰루',
+      label,
+      day,
+      at: at(`${day}T12:00:00`).getTime(),
+      aspect: null,
+      strength: null,
+      summary: `${id} 요지 팀전`,
+      origin: 'ai',
+      stale: false,
+      roomId: null,
+      room: '합성 디스코드',
+      words: ['팀전'],
+      hit: true,
+      ...extra,
+    });
+    const discordRows: IssueRow[] = [
+      row('d1', '2026-11-10', 'negative', { aspect: 'fairness', strength: 'strong' }),
+      row('d2', '2026-11-11', 'positive'),
+      row('d0', '2026-11-07', 'negative'),
+    ];
+    const volume: Record<string, number> = { '2026-11-09': 10, '2026-11-10': 30, '2026-11-11': 0 };
+    const discord: IssueSourceReader = {
+      id: 'discord',
+      rows: async ({ from, to }) => discordRows.filter(({ day }) => day >= from && day <= to),
+      volume: async (from, to) =>
+        new Map(Object.entries(volume).filter(([day]) => day >= from && day <= to)),
+    };
+    const three = {
+      ...definitions,
+      sources: [
+        ...definitions.sources,
+        {
+          id: 'discord',
+          name: '디스코드',
+          short: '디코',
+          unit: '메시지',
+          detail: '/discord/',
+          collectedFrom: '2026-11-09',
+        },
+      ],
+    };
+    const reader = new IssueOpinions(
+      evidence,
+      {
+        read: async () => ({ definitions: three, revision: 1, stored: 'saved' as const }),
+        save: async () => ({ ok: true, revision: 2 }),
+      },
+      keywords,
+      [...defaultIssueSourceReaders(evidence.db), discord],
+    );
+    const list = await reader.list(at('2026-11-15T12:00:00'));
+    expect(list.sources.map(({ id }) => id)).toEqual(['kakao', 'pokergosu', 'discord']);
+    const read = await reader.read('team', at('2026-11-15T12:00:00'));
+    expect(read.sources.map(({ id }) => id)).toEqual(['kakao', 'pokergosu', 'discord']);
+    const [baseline, period] = read.phases;
+    // d0 is dated before the source was collected: noted, never counted.
+    expect(baseline?.sources.discord).toMatchObject({ uncounted: 1, collectedDays: 0 });
+    expect(period?.sources.discord).toMatchObject({ collectedDays: 2, uncounted: 0 });
+    expect(period?.volume.discord).toBe(40);
+    const lulu = period?.targets[0];
+    expect(lulu?.bySource.discord).toMatchObject({
+      total: 2,
+      counts: { negative: 1, positive: 1 },
+    });
+    expect(lulu?.all.counts.negative).toBe(3);
+    expect(lulu?.per10k.discord).toBe(500);
+    expect(lulu?.aspects[0]).toMatchObject({ aspect: 'fairness', negative: 3, strongNegative: 2 });
+    expect(period?.rooms.map(({ source }) => source)).toContain('discord');
+    expect(read.days.find(({ day }) => day === '2026-11-08')?.volume.discord).toBeNull();
+    expect(read.days.find(({ day }) => day === '2026-11-11')?.volume.discord).toBe(0);
+    expect(read.rules.some((rule) => rule.includes('디스코드 수집 시작 2026-11-09'))).toBe(true);
+
+    // The page's words and table come from the same list.
+    expect(sourceLabel(read.sources, '')).toBe('카톡·포고·디코 합산');
+    expect(sourceLabel(read.sources, 'discord')).toBe('디스코드');
+    const rows = issueTableRows(read, '');
+    expect(rows.find(({ key }) => key === 'period')?.per10k.map(({ source }) => source)).toEqual([
+      'kakao',
+      'pokergosu',
+      'discord',
+    ]);
+    const alone = issueBriefing(read, '포커룰루', 'discord');
+    expect(alone.footnote).toContain('디스코드 수집 2/8일');
+    expect(alone.footnote).not.toContain('카톡');
+    expect(
+      alone.notes.some((note) => note.includes('디스코드 0건인 날(수집 끊김 추정) 11/11')),
+    ).toBe(true);
+    expect(alone.lines.find(({ key }) => key === 'evidence')?.evidence?.record.source).toBe(
+      'discord',
+    );
   });
 
   it('answers 404 for an issue or an old event address that is not defined', async () => {

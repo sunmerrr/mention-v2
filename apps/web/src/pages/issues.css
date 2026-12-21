@@ -1,118 +1,86 @@
 /* Issues page (pages/Issues.tsx). Kept apart from style.css on purpose. */
-.radix-themes {
-  --event-band-before: color-mix(in srgb, var(--mention-chart-kakao) 9%, transparent);
-  --event-band-during: color-mix(in srgb, var(--mention-chart-mixed) 16%, transparent);
-  --event-band-after: color-mix(in srgb, var(--mention-chart-pokergosu) 10%, transparent);
-  --event-band-missing: color-mix(in srgb, var(--mention-chart-excluded) 28%, transparent);
+
+/*
+ * Window colours: before (and a period's comparison) slate blue, during (and the issue period)
+ * amber, the strongest, after teal. Different hues, never one hue in two lightnesses. `line` is
+ * a mark's fill and a band's edge, `band` the chart background, `text` the label drawn on the
+ * band and inside a mark. Text on band and on mark is checked for WCAG AA (4.5:1).
+ */
+:root {
+  --issue-before-line: #3a6bc0;
+  --issue-before-band: rgb(58 107 192 / 13%);
+  --issue-before-text: #2c4a78;
+  --issue-before-mark: #dfe7f2;
+  --issue-during-line: #d97706;
+  --issue-during-band: rgb(217 119 6 / 26%);
+  --issue-during-text: #7a3e00;
+  --issue-during-mark: #fbe1bf;
+  --issue-after-line: #0f9488;
+  --issue-after-band: rgb(15 148 136 / 16%);
+  --issue-after-text: #0a5952;
+  --issue-after-mark: #d3efec;
+  --issue-missing-band: rgb(120 120 130 / 22%);
 }
-.event-phases {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--mention-space-3);
-  margin-top: var(--mention-space-3);
-  margin-bottom: var(--mention-space-3);
+.dark,
+.dark-theme {
+  --issue-before-line: #5f8fe0;
+  --issue-before-band: rgb(95 143 224 / 18%);
+  --issue-before-text: #c9dbf5;
+  --issue-before-mark: #24324a;
+  --issue-during-line: #c77700;
+  --issue-during-band: rgb(199 119 0 / 30%);
+  --issue-during-text: #fde3a7;
+  --issue-during-mark: #4a3108;
+  --issue-after-line: #11998a;
+  --issue-after-band: rgb(17 153 138 / 20%);
+  --issue-after-text: #b4f3ea;
+  --issue-after-mark: #0f3b37;
+  --issue-missing-band: rgb(160 160 170 / 22%);
 }
-.event-phases[data-count="1"] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.event-phases[data-count="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-@media (max-width: 900px) {
-  .event-phases,
-  .event-phases[data-count="2"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.event-phase {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: var(--mention-space-3) var(--mention-space-4);
-  border: 1px solid var(--mention-border-subtle);
-  border-radius: var(--mention-radius-surface);
-  border-top-width: 4px;
-}
-.event-phase[data-phase="before"],
-.event-phase[data-phase="baseline"] {
-  border-top-color: var(--mention-chart-kakao);
-  background: var(--event-band-before);
-}
-.event-phase[data-phase="during"],
-.event-phase[data-phase="period"] {
-  border-top-color: var(--mention-chart-mixed);
-  background: var(--event-band-during);
-}
-.event-phase[data-phase="after"] {
-  border-top-color: var(--mention-chart-pokergosu);
-  background: var(--event-band-after);
-}
-.event-stances {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 6px 0 4px;
-  padding: 0;
-  list-style: none;
-}
-.event-stances li {
-  display: flex;
-  flex-direction: column;
-  padding: 6px 8px;
-  border-radius: var(--mention-radius-control);
-  background: var(--mention-bg-surface);
-  font-size: 12px;
-}
-.event-stances li strong {
-  font-size: 18px;
-}
-.event-stances li[data-tone="negative"] strong {
-  color: var(--mention-chart-negative-text);
-}
-.event-stances li[data-tone="positive"] strong {
-  color: var(--mention-chart-positive-text);
-}
-.event-stances li[data-tone="mixed"] strong {
-  color: var(--mention-chart-mixed-text);
-}
-.event-share {
-  color: var(--mention-text-secondary);
-}
-.event-coverage {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--mention-border-subtle);
-}
-.event-legend [data-phase]::before {
-  content: "";
+
+.issue-phase-mark {
   display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 4px;
-  border-radius: 2px;
-  vertical-align: -1px;
+  min-width: 1.6em;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: 1px;
 }
-.event-legend [data-phase="before"]::before,
-.event-legend [data-phase="baseline"]::before {
-  background: var(--event-band-before);
-  outline: 1px solid var(--mention-chart-kakao);
+.issue-phase-mark[data-tone="before"] {
+  color: var(--issue-before-text);
+  background: var(--issue-before-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-before-line);
 }
-.event-legend [data-phase="during"]::before,
-.event-legend [data-phase="period"]::before {
-  background: var(--event-band-during);
-  outline: 1px solid var(--mention-chart-mixed);
+.issue-phase-mark[data-tone="during"] {
+  color: var(--issue-during-text);
+  background: var(--issue-during-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-during-line);
 }
-.event-legend [data-phase="after"]::before {
-  background: var(--event-band-after);
-  outline: 1px solid var(--mention-chart-pokergosu);
+.issue-phase-mark[data-tone="after"] {
+  color: var(--issue-after-text);
+  background: var(--issue-after-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-after-line);
 }
-.event-legend [data-phase="missing"]::before {
-  background: var(--event-band-missing);
+
+/* A table row's window, as a strip at its start. */
+tr[data-tone="before"] > th:first-child {
+  box-shadow: inset 3px 0 0 var(--issue-before-line);
 }
+tr[data-tone="during"] > th:first-child {
+  box-shadow: inset 3px 0 0 var(--issue-during-line);
+}
+tr[data-tone="after"] > th:first-child {
+  box-shadow: inset 3px 0 0 var(--issue-after-line);
+}
+tr[data-aspect="fairness"] th {
+  color: var(--mention-chart-negative-text);
+  font-weight: 700;
+}
+
 .event-table-scroll {
   overflow-x: auto;
 }
@@ -132,30 +100,11 @@
 .event-rules li {
   padding: 2px 0;
 }
-/* Phase bands behind the daily chart (ChartBand.className); ReferenceArea defaults to half opacity. */
-.event-band-before .recharts-reference-area-rect {
-  fill: var(--event-band-before);
-  fill-opacity: 1;
-}
-.event-band-during .recharts-reference-area-rect {
-  fill: var(--event-band-during);
-  fill-opacity: 1;
-}
-.event-band-after .recharts-reference-area-rect {
-  fill: var(--event-band-after);
-  fill-opacity: 1;
-}
-.event-band-missing .recharts-reference-area-rect {
-  fill: var(--event-band-missing);
-  fill-opacity: 1;
-}
 .issue-scope {
   margin-top: var(--mention-space-2);
+  margin-bottom: var(--mention-space-2);
 }
-tr[data-aspect="fairness"] th {
-  color: var(--mention-chart-negative-text);
-  font-weight: 700;
-}
+
 /* Rule-made briefing at the top: a few short lines, the whole of it on a phone's first screen. */
 .issue-briefing {
   display: flex;
@@ -163,7 +112,7 @@ tr[data-aspect="fairness"] th {
   gap: 6px;
   padding: var(--mention-space-3) var(--mention-space-4);
   border: 1px solid var(--mention-border-subtle);
-  border-left: 4px solid var(--mention-chart-mixed);
+  border-left: 4px solid var(--issue-during-line);
   border-radius: var(--mention-radius-surface);
   background: var(--mention-bg-surface);
 }
@@ -172,7 +121,8 @@ tr[data-aspect="fairness"] th {
   flex-direction: column;
   gap: 4px;
   margin: 0;
-  padding-left: 1.1em;
+  padding: 0;
+  list-style: none;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -181,7 +131,7 @@ tr[data-aspect="fairness"] th {
 }
 .issue-caveat {
   margin-left: 2px;
-  color: var(--mention-chart-mixed-text);
+  color: var(--issue-during-text);
   font-weight: 700;
   text-decoration: none;
   cursor: help;
@@ -194,4 +144,304 @@ tr[data-aspect="fairness"] th {
     font-size: 13px;
     line-height: 1.45;
   }
+}
+
+/* Charts (pages/issue-charts.tsx). Text wears text tokens; marks wear the data colours. */
+.issue-chart-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.issue-chart {
+  position: relative;
+  margin: 0;
+}
+.issue-chart svg {
+  display: block;
+  overflow: visible;
+}
+.issue-axis {
+  stroke: var(--mention-border);
+  stroke-width: 1;
+}
+.issue-grid {
+  stroke: var(--mention-border-subtle);
+  stroke-width: 1;
+}
+.issue-tick,
+.issue-row-label,
+.issue-panel-title {
+  fill: var(--mention-text-secondary);
+  font-size: 11px;
+}
+.issue-row-label[data-fair] {
+  fill: var(--mention-chart-negative-text);
+  font-weight: 700;
+}
+.issue-panel-title {
+  font-weight: 600;
+}
+.issue-value {
+  fill: var(--gray-12);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.issue-value-soft {
+  fill: var(--mention-text-secondary);
+  font-weight: 500;
+}
+.issue-band-rect {
+  stroke-width: 0;
+}
+.issue-band-before .issue-band-rect {
+  fill: var(--issue-before-band);
+}
+.issue-band-during .issue-band-rect {
+  fill: var(--issue-during-band);
+}
+.issue-band-after .issue-band-rect {
+  fill: var(--issue-after-band);
+}
+.issue-band-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+.issue-band-before .issue-band-label,
+.issue-band-label[data-tone="before"] {
+  fill: var(--issue-before-text);
+}
+.issue-band-during .issue-band-label,
+.issue-band-label[data-tone="during"] {
+  fill: var(--issue-during-text);
+}
+.issue-band-after .issue-band-label,
+.issue-band-label[data-tone="after"] {
+  fill: var(--issue-after-text);
+}
+.issue-fill-positive {
+  fill: var(--mention-chart-positive);
+}
+.issue-fill-negative {
+  fill: var(--mention-chart-negative);
+}
+.issue-fill-negative[data-fair] {
+  fill: var(--mention-chart-negative-text);
+}
+.issue-fill-other {
+  fill: var(--mention-chart-neutral);
+}
+.issue-hatch-line {
+  stroke: var(--mention-text-secondary);
+  stroke-width: 1.5;
+  opacity: 0.45;
+}
+.issue-mark {
+  cursor: pointer;
+  outline: none;
+}
+.issue-mark:hover path,
+.issue-mark:focus-visible path,
+.issue-mark[data-selected] path {
+  filter: brightness(0.85);
+}
+.issue-mark:focus-visible rect:first-child,
+.issue-mark[data-selected] rect:first-child {
+  fill: var(--mention-chart-selected);
+}
+.issue-hit {
+  outline: none;
+}
+.issue-line {
+  fill: none;
+  stroke: var(--mention-text-secondary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.issue-line-negative {
+  stroke: var(--mention-chart-negative);
+}
+.issue-line-positive {
+  stroke: var(--mention-chart-positive);
+  stroke-dasharray: 5 4;
+}
+.issue-dot {
+  fill: var(--mention-text-secondary);
+  stroke: var(--color-panel-solid);
+  stroke-width: 2;
+}
+.issue-dot-negative {
+  fill: var(--mention-chart-negative);
+}
+.issue-dot-positive {
+  fill: var(--mention-chart-positive);
+}
+.issue-heat {
+  fill: var(--mention-chart-negative);
+}
+.issue-heat[data-outlined] {
+  stroke: var(--issue-during-line);
+  stroke-width: 3;
+}
+.issue-heat-value {
+  fill: var(--gray-12);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.issue-heat-value[data-strong] {
+  fill: #fff;
+}
+.issue-strip-dot {
+  stroke: var(--color-panel-solid);
+  stroke-width: 2;
+  cursor: pointer;
+  outline: none;
+}
+.issue-strip-dot[data-label="positive"] {
+  fill: var(--mention-chart-positive);
+}
+.issue-strip-dot[data-label="negative"] {
+  fill: var(--mention-chart-negative);
+}
+.issue-strip-dot[data-label="other"] {
+  fill: var(--mention-chart-neutral);
+}
+.issue-strip-dot:hover,
+.issue-strip-dot:focus-visible {
+  stroke: var(--gray-12);
+}
+.issue-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 240px;
+  padding: 6px 8px;
+  border: 1px solid var(--mention-border);
+  border-radius: 6px;
+  background: var(--color-panel-solid);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+  font-size: 12px;
+  pointer-events: none;
+}
+.issue-tip-title {
+  color: var(--mention-text-secondary);
+}
+.issue-tip-row strong {
+  color: var(--gray-12);
+  font-variant-numeric: tabular-nums;
+}
+.issue-tip-row span {
+  color: var(--mention-text-secondary);
+}
+.issue-legend-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--mention-text-secondary);
+}
+.issue-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.issue-key[data-key="positive"] {
+  background: var(--mention-chart-positive);
+}
+.issue-key[data-key="negative"] {
+  background: var(--mention-chart-negative);
+}
+.issue-key[data-key="other"] {
+  background: var(--mention-chart-neutral);
+}
+.issue-key[data-key="hatch"] {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--mention-text-secondary) 0 1.5px,
+    transparent 1.5px 5px
+  );
+  opacity: 0.6;
+}
+.issue-key[data-line] {
+  height: 0;
+  border-radius: 0;
+  border-top: 2px solid;
+  background: none;
+  vertical-align: 3px;
+}
+.issue-key[data-line="dashed"] {
+  border-top-style: dashed;
+}
+.issue-key[data-line][data-key="negative"] {
+  border-color: var(--mention-chart-negative);
+}
+.issue-key[data-line][data-key="positive"] {
+  border-color: var(--mention-chart-positive);
+}
+.issue-slopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.issue-chart-note,
+.issue-empty {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--mention-text-secondary);
+}
+.issue-more {
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--mention-border);
+  border-radius: 4px;
+  background: none;
+  color: var(--gray-12);
+  font-size: 12px;
+  cursor: pointer;
+}
+.issue-sparks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.issue-sparks > span {
+  display: inline-flex;
+  align-items: center;
+}
+.issue-spark path {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.issue-spark[data-tone="before"] path {
+  stroke: var(--issue-before-line);
+}
+.issue-spark[data-tone="during"] path {
+  stroke: var(--issue-during-line);
+}
+.issue-spark[data-tone="after"] path {
+  stroke: var(--issue-after-line);
+}
+.issue-meter {
+  display: inline-block;
+  width: 40px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mention-border-subtle);
+  vertical-align: 1px;
+  overflow: hidden;
+}
+.issue-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--mention-chart-positive-text);
 }

@@ -1,4 +1,3 @@
-import type { HourlySource } from '@app/shared/monitoring/contracts/hourly';
 import {
   type EventDay,
   type EventLabel,
@@ -18,6 +17,7 @@ import {
   type IssueDefinitions,
   type IssueListPayload,
   type IssueOpinionsPayload,
+  type IssueSource,
   type IssueView,
   type IssueWindowKey,
   type IssueWindowRule,
@@ -29,22 +29,23 @@ import {
   shiftDay,
 } from '@app/shared/monitoring/contracts/issues';
 import { koreanDay } from '@app/shared/monitoring/domain/time';
-import { Inject, Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
-import { forumPosts, intakeGaps, kakaoMessages, monitoringRooms } from '../../db/schema.js';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppError } from '../../shared/errors/app-error.js';
 import { EvidenceRepository } from '../evidence/evidence.repository.js';
 import { IssueSettingsRepository } from '../settings/issue-settings.repository.js';
 import { KeywordSettingsRepository } from '../settings/keyword-settings.repository.js';
-import { type OpinionRow, readOpinionRows } from './opinion-rows.js';
+import {
+  defaultIssueSourceReaders,
+  ISSUE_SOURCE_READERS,
+  type IssueRow,
+  type IssueSourceReader,
+} from './issue-sources.js';
 
-const sources: HourlySource[] = ['kakao', 'pokergosu'];
-const sourceNames: Record<HourlySource, string> = { kakao: '카톡', pokergosu: '포커고수' };
 /**
  * Records a window lists; the counts always cover every record. A period issue also lists its
  * excluded records, so its evidence list is longer.
  */
-const RECORD_CAP = { tournament: 300, period: 2000 } as const;
+const RECORD_CAP = { tournament: 2000, period: 2000 } as const;
 const labelOrder: Record<string, number> = {
   negative: 0,
   mixed: 1,
@@ -55,6 +56,7 @@ const labelOrder: Record<string, number> = {
   excluded: 6,
 };
 const dayStart = (day: string) => Date.parse(`${day}T00:00:00+09:00`);
+type PhaseWindow = ReturnType<typeof eventPhaseWindow>;
 const stance = (label: EventLabel) =>
   label === 'negative' || label === 'mixed' || label === 'positive';
 
@@ -82,7 +84,7 @@ function add(into: EventTally, from: EventTally) {
   return finish(into);
 }
 /** A stale label waits for a new judgement, as everywhere else in Mention. */
-function labelOf(row: Pick<OpinionRow, 'label' | 'stale'>): EventLabel {
+function labelOf(row: Pick<IssueRow, 'label' | 'stale'>): EventLabel {
   if (row.stale) return 'unreviewed';
   return (eventLabels as readonly string[]).includes(row.label)
     ? (row.label as EventLabel)
@@ -103,18 +105,31 @@ export class IssueOpinions {
     private readonly issues: Pick<IssueSettingsRepository, 'read' | 'save'>,
     @Inject(KeywordSettingsRepository)
     private readonly keywords: Pick<KeywordSettingsRepository, 'policy'>,
+    @Optional()
+    @Inject(ISSUE_SOURCE_READERS)
+    private readonly readers?: IssueSourceReader[],
   ) {}
+
+  /** The configured sources that have a reader, in the configured order. */
+  private sources(definitions: IssueDefinitions) {
+    const readers = this.readers ?? defaultIssueSourceReaders(this.evidence.db);
+    return definitions.sources.flatMap((source) => {
+      const reader = readers.find(({ id }) => id === source.id);
+      return reader ? [{ source, reader }] : [];
+    });
+  }
 
   async list(now = new Date()): Promise<IssueListPayload> {
     const { definitions, revision, stored } = await this.issues.read();
     const today = koreanDay(now.getTime());
-    const collectedFrom = earliestCollection(definitions);
+    const sources = this.sources(definitions).map(({ source }) => source);
+    const collectedFrom = earliestCollection(sources);
     const views = definitions.issues.map((issue) => view(definitions, issue));
     return {
       stored,
       revision,
       today,
-      collectedFrom: definitions.collectedFrom,
+      sources,
       issues: views.filter((issue) => issueOverlapsCollection(issue, { collectedFrom, today })),
       hidden: views
         .filter((issue) => !issueOverlapsCollection(issue, { collectedFrom, today }))
@@ -161,8 +176,13 @@ export class IssueOpinions {
     const issue = definitions.issues.find(({ id }) => id === issueId);
     if (!issue) throw new AppError('NOT_FOUND', '없는 이슈입니다.', 404);
     const today = koreanDay(now.getTime());
-    const { collectedFrom } = definitions;
-    const earliest = earliestCollection(definitions);
+    const readable = this.sources(definitions);
+    const sources = readable.map(({ source }) => source);
+    const ids = sources.map(({ id }) => id);
+    const collectedFrom = Object.fromEntries(sources.map((s) => [s.id, s.collectedFrom]));
+    const earliest = earliestCollection(sources);
+    const perSource = <T>(make: (id: string) => T) =>
+      Object.fromEntries(ids.map((id) => [id, make(id)])) as Record<string, T>;
 
     // A tournament phase squeezed to nothing by back-to-back occurrences has no rule.
     let rules: { key: IssueWindowKey; rule: IssueWindowRule | null }[];
@@ -182,12 +202,11 @@ export class IssueOpinions {
         key,
         rule,
         all: rule ? eventPhaseWindow(rule, { today, collectedFrom: earliest }) : null,
-        bySource: Object.fromEntries(
-          sources.map((source) => [
-            source,
-            rule ? eventPhaseWindow(rule, { today, collectedFrom: collectedFrom[source] }) : null,
-          ]),
-        ) as Record<HourlySource, ReturnType<typeof eventPhaseWindow> | null>,
+        bySource: perSource<PhaseWindow | null>((id) =>
+          rule
+            ? eventPhaseWindow(rule, { today, collectedFrom: collectedFrom[id] as string })
+            : null,
+        ),
       };
     });
     const open = windows.flatMap(({ all }) => (all?.from && all.to ? [all] : []));
@@ -203,35 +222,31 @@ export class IssueOpinions {
     const period = issue.kind === 'period' ? issue : null;
     const scopeWords = new Set(period?.keywords ?? []);
     const query = period?.query.trim().toLowerCase() ?? '';
-    const [allRows, messages, posts, gaps, { policy }] =
+    const [read, { policy }] = await Promise.all([
       from && to
-        ? await Promise.all([
-            readOpinionRows(this.evidence.db, {
-              from,
-              to,
-              labels: eventLabels,
-              targets: issue.targets,
-              q: query,
+        ? Promise.all(
+            readable.map(async ({ reader }) => {
+              const [rows, volume, gaps] = await Promise.all([
+                reader.rows({ from, to, labels: eventLabels, targets: issue.targets, q: query }),
+                reader.volume(from, to),
+                reader.gaps ? reader.gaps(from, to) : [],
+              ]);
+              return { id: reader.id, rows, volume, gaps };
             }),
-            this.messagesPerDay(from, to),
-            this.postsPerDay(from, to),
-            this.gaps(from, to),
-            this.keywords.policy(),
-          ])
-        : [
-            [],
-            new Map<string, number>(),
-            new Map<string, number>(),
-            [],
-            await this.keywords.policy(),
-          ];
+          )
+        : [],
+      this.keywords.policy(),
+    ]);
+    const allRows = read.flatMap(({ rows }) => rows);
+    const volumes = new Map(read.map(({ id, volume }) => [id, volume]));
+    const gaps = read.flatMap(({ id, gaps }) => gaps.map((gap) => ({ source: id, ...gap })));
     const groups = new Set(policy.keyword_groups.map(({ name }) => name));
     const targetWords = new Set(
       policy.keyword_groups
         .filter(({ name }) => issue.targets.includes(name))
         .flatMap(({ keywords }) => keywords),
     );
-    const matchedOf = (row: OpinionRow) =>
+    const matchedOf = (row: IssueRow) =>
       scopeWords.size ? (row.words ?? []).filter((word) => scopeWords.has(word)) : [];
     // A period issue counts only what its sub-keywords and search words narrow it to.
     const rows = period
@@ -239,18 +254,20 @@ export class IssueOpinions {
       : allRows;
 
     const daily = new Map<string, Map<string, number>>();
+    const dailyAspects = new Map<string, Map<string, number>>();
     const summaries: EventPhaseSummary[] = windows.map(({ key, rule, all, bySource }) => {
-      const collectedDays = (source: HourlySource) => {
+      const collectedDays = (source: string) => {
         const window = bySource[source];
         if (!window?.dataFrom || !window.to) return 0;
-        const perDay = source === 'kakao' ? messages : posts;
+        const perDay = volumes.get(source) ?? new Map<string, number>();
         let count = 0;
         for (let day = window.dataFrom; day <= window.to; day = shiftDay(day, 1))
           if ((perDay.get(day) ?? 0) > 0) count++;
         return count;
       };
-      const within = (perDay: Map<string, number>, source: HourlySource) => {
+      const within = (source: string) => {
         const window = bySource[source];
+        const perDay = volumes.get(source) ?? new Map<string, number>();
         let total = 0;
         if (window?.dataFrom && window.to)
           for (const [day, count] of perDay)
@@ -264,19 +281,13 @@ export class IssueOpinions {
         to: all?.to ?? null,
         status: all?.status ?? 'none',
         days: all?.days ?? 0,
-        sources: Object.fromEntries(
-          sources.map((source) => [
-            source,
-            {
-              collectedFrom: collectedFrom[source],
-              window: bySource[source],
-              collectedDays: collectedDays(source),
-              uncounted: 0,
-            },
-          ]),
-        ) as EventPhaseSummary['sources'],
-        messages: within(messages, 'kakao'),
-        forumPosts: within(posts, 'pokergosu'),
+        sources: perSource((id) => ({
+          collectedFrom: collectedFrom[id] as string,
+          window: bySource[id] ?? null,
+          collectedDays: collectedDays(id),
+          uncounted: 0,
+        })),
+        volume: perSource(within),
         targets: [],
         rooms: [],
         gaps:
@@ -294,7 +305,7 @@ export class IssueOpinions {
 
     type Aspect = { negative: number; strongNegative: number; mixed: number; positive: number };
     type Bucket = {
-      tallies: Map<string, Record<HourlySource, EventTally>>;
+      tallies: Map<string, Record<string, EventTally>>;
       aspects: Map<string, Map<string, Aspect>>;
       rooms: Map<
         string,
@@ -306,9 +317,7 @@ export class IssueOpinions {
       summaries.map(({ key }) => [
         key,
         {
-          tallies: new Map(
-            issue.targets.map((name) => [name, { kakao: tally(), pokergosu: tally() }]),
-          ),
+          tallies: new Map(issue.targets.map((name) => [name, perSource(tally)])),
           aspects: new Map(issue.targets.map((name) => [name, new Map()])),
           rooms: new Map(),
           records: [],
@@ -321,8 +330,11 @@ export class IssueOpinions {
       const bucket = key && buckets.get(key);
       if (!summary || !bucket) continue;
       // Before a source was collected nothing can be compared; such records are only noted.
-      if (row.day < collectedFrom[row.source]) {
-        summary.sources[row.source].uncounted++;
+      const since = collectedFrom[row.source];
+      const coverage = summary.sources[row.source];
+      if (!since || !coverage) continue;
+      if (row.day < since) {
+        coverage.uncounted++;
         continue;
       }
       const label = labelOf(row);
@@ -335,6 +347,12 @@ export class IssueOpinions {
       const dayKey = `${row.target}\n${row.source}\n${label}`;
       dayCounts.set(dayKey, (dayCounts.get(dayKey) ?? 0) + 1);
       daily.set(row.day, dayCounts);
+      if (label === 'negative') {
+        const aspectKey = `${row.target}\n${row.source}\n${row.aspect ?? ''}`;
+        const own = dailyAspects.get(row.day) ?? new Map<string, number>();
+        own.set(aspectKey, (own.get(aspectKey) ?? 0) + 1);
+        dailyAspects.set(row.day, own);
+      }
       const record: EventRecord = {
         source: row.source,
         id: row.id,
@@ -378,7 +396,7 @@ export class IssueOpinions {
       const room = bucket.rooms.get(roomKey) ?? {
         source: row.source,
         roomId: row.roomId,
-        room: row.room || (row.source === 'kakao' ? '방 이름 없음' : sourceNames.pokergosu),
+        room: row.room || '방 이름 없음',
         total: 0,
         negative: 0,
         positive: 0,
@@ -401,22 +419,19 @@ export class IssueOpinions {
     for (const summary of summaries) {
       const bucket = buckets.get(summary.key);
       if (!bucket) continue;
-      const kakaoDays = summary.sources.kakao.collectedDays,
-        forumDays = summary.sources.pokergosu.collectedDays;
       summary.targets = issue.targets.map((name): EventTargetSummary => {
-        const own = bucket.tallies.get(name) ?? { kakao: tally(), pokergosu: tally() };
-        const kakao = finish(own.kakao),
-          pokergosu = finish(own.pokergosu);
+        const own = bucket.tallies.get(name) ?? perSource(tally);
+        const bySource = perSource((id) => finish(own[id] ?? tally()));
+        const days = (id: string) => summary.sources[id]?.collectedDays ?? 0;
+        const volume = (id: string) => summary.volume[id] ?? 0;
         return {
           name,
-          kakao,
-          pokergosu,
-          all: add(add(tally(), kakao), pokergosu),
-          perDay: {
-            kakao: kakaoDays ? kakao.opinions / kakaoDays : null,
-            pokergosu: forumDays ? pokergosu.opinions / forumDays : null,
-          },
-          per10kMessages: summary.messages ? (kakao.opinions / summary.messages) * 10_000 : null,
+          bySource,
+          all: ids.reduce((all, id) => add(all, bySource[id] ?? tally()), finish(tally())),
+          perDay: perSource((id) => (days(id) ? (bySource[id]?.opinions ?? 0) / days(id) : null)),
+          per10k: perSource((id) =>
+            volume(id) ? ((bySource[id]?.opinions ?? 0) / volume(id)) * 10_000 : null,
+          ),
           aspects: [...(bucket.aspects.get(name) ?? [])]
             .map(([aspect, counts]) => ({ aspect: aspect || null, ...counts }))
             .filter(({ negative, mixed }) => negative + mixed > 0)
@@ -451,21 +466,27 @@ export class IssueOpinions {
         days.push({
           day,
           phase: phaseOf(day),
-          messages: day >= collectedFrom.kakao ? (messages.get(day) ?? 0) : null,
-          forumPosts: day >= collectedFrom.pokergosu ? (posts.get(day) ?? 0) : null,
+          volume: perSource((id) =>
+            day >= (collectedFrom[id] as string) ? (volumes.get(id)?.get(day) ?? 0) : null,
+          ),
           counts: [...(daily.get(day) ?? [])].map(([key, count]) => {
-            const [target = '', source = 'kakao', label = 'unreviewed'] = key.split('\n');
+            const [target = '', source = '', label = 'unreviewed'] = key.split('\n');
             return {
               target,
-              source: source as HourlySource,
+              source,
               label: label as EventLabel,
               count,
             };
+          }),
+          negativeAspects: [...(dailyAspects.get(day) ?? [])].map(([key, count]) => {
+            const [target = '', source = '', aspect = ''] = key.split('\n');
+            return { target, source, aspect: aspect || null, count };
           }),
         });
 
     return {
       readAt: now.getTime(),
+      sources,
       today,
       stored,
       revision,
@@ -474,61 +495,18 @@ export class IssueOpinions {
       next,
       rules:
         issue.kind === 'tournament'
-          ? tournamentRules(definitions, issue, view(definitions, issue), previous, next)
-          : periodRules(definitions, issue),
+          ? tournamentRules(sources, issue, view(definitions, issue), previous, next)
+          : periodRules(sources, issue),
       unknownTargets: issue.targets.filter((name) => !groups.has(name)),
       unknownKeywords: [...scopeWords].filter((word) => !targetWords.has(word)),
       phases: summaries,
       days,
     };
   }
-
-  /** Kakao messages per Korean day, every collected room except the excluded ones. */
-  private async messagesPerDay(from: string, to: string) {
-    const start = dayStart(from),
-      end = dayStart(shiftDay(to, 1));
-    // Whole-day integer arithmetic (Korea has no daylight saving) keeps this one cheap scan.
-    const { rows } = await this.evidence.db.execute<{ day: string; count: string }>(sql`
-      select to_char(date '1970-01-01' + x.d::int, 'YYYY-MM-DD') as day, count(*) as count
-      from (
-        select ((k.body->>'sortAt')::bigint + 32400000) / 86400000 as d
-        from ${kakaoMessages} k
-        where (k.body->>'sortAt')::bigint >= ${start} and (k.body->>'sortAt')::bigint < ${end}
-          and not exists (
-            select 1 from ${monitoringRooms} r where r.room_id = k.room_id and r.excluded
-          )
-      ) x
-      group by x.d`);
-    return new Map(rows.map(({ day, count }) => [day, Number(count)]));
-  }
-
-  /** Pokergosu posts captured with a publish time, per Korean day of that time. */
-  private async postsPerDay(from: string, to: string) {
-    const { rows } = await this.evidence.db.execute<{ day: string; count: string }>(sql`
-      select to_char(p.published, 'YYYY-MM-DD') as day, count(*) as count
-      from (
-        select replace(f.detail->'post'->>'publishedAt', '.', '-')::timestamp as published
-        from ${forumPosts} f
-        where f.detail->'post'->>'publishedAt' ~ '^\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2}:\\d{2}$'
-      ) p
-      where p.published >= ${from}::date::timestamp and p.published < (${to}::date + 1)::timestamp
-      group by 1`);
-    return new Map(rows.map(({ day, count }) => [day, Number(count)]));
-  }
-
-  private async gaps(from: string, to: string) {
-    const { rows } = await this.evidence.db.execute<{ at: number; reason: string }>(sql`
-      select (extract(epoch from g.created_at) * 1000)::float8 as at, g.reason
-      from ${intakeGaps} g
-      where g.created_at >= ${new Date(dayStart(from)).toISOString()}::timestamptz
-        and g.created_at < ${new Date(dayStart(shiftDay(to, 1))).toISOString()}::timestamptz
-      order by g.created_at`);
-    return rows.map(({ at, reason }) => ({ at: Number(at), reason }));
-  }
 }
 
-function earliestCollection(definitions: IssueDefinitions) {
-  return sources.map((source) => definitions.collectedFrom[source]).sort()[0] as string;
+function earliestCollection(sources: IssueSource[]) {
+  return sources.map(({ collectedFrom }) => collectedFrom).sort()[0] ?? '9999-12-31';
 }
 
 function view(definitions: IssueDefinitions, issue: Issue): IssueView {
@@ -563,21 +541,20 @@ function view(definitions: IssueDefinitions, issue: Issue): IssueView {
   };
 }
 
-function commonRules(definitions: IssueDefinitions, targets: string[]) {
-  const { kakao, pokergosu } = definitions.collectedFrom;
+function commonRules(sources: IssueSource[], targets: string[]) {
   return [
     `대상: ${targets.join(', ')} (키워드 관리의 대상 이름)`,
-    `카톡 수집 시작 ${kakao}, 포커고수 수집 시작 ${pokergosu}: 그 전 날짜는 '데이터 없음'이며 0으로 세지 않습니다.`,
-    '날짜: 카톡은 분류된 대화 시각, 포커고수는 게시 시각(한국 시간) 기준입니다.',
+    `${sources.map(({ name, collectedFrom }) => `${name} 수집 시작 ${collectedFrom}`).join(', ')}: 그 전 날짜는 '데이터 없음'이며 0으로 세지 않습니다.`,
+    '날짜: 출처마다 그 기록의 한국 시간 날짜(대화는 분류 시각, 글은 게시 시각) 기준입니다.',
     '판정 완료율: (긍정·부정·혼합·중립·판단 제외) ÷ 전체. 판단 보류·미분류·재판정 대기는 미완료입니다.',
     '사람이 고친 판정은 AI 판정을 대신하며, 사람 판정은 따로 셉니다.',
-    '하루 평균: 판단 제외를 뺀 건수 ÷ 실제로 수집된 날(카톡 메시지·포커고수 글이 1건 이상인 날).',
-    '메시지 1만 건당: 카톡 건수 ÷ 같은 날들의 전체 카톡 메시지(제외 방 빼고) × 10,000.',
+    '하루 평균: 판단 제외를 뺀 건수 ÷ 실제로 수집된 날(그 출처가 1건이라도 모은 날).',
+    `1만 건당: 출처별 의견 ÷ 같은 날들에 그 출처가 모은 전체 ${sources.map(({ name, unit }) => `${name} ${unit}`).join('·')} × 10,000.`,
   ];
 }
 
 function tournamentRules(
-  definitions: IssueDefinitions,
+  sources: IssueSource[],
   issue: Issue,
   shown: IssueView,
   previous: { name: string; end: string } | null,
@@ -592,11 +569,11 @@ function tournamentRules(
     next
       ? `후: 끝난 다음 날 ~ 다음 회차(${next.name}, ${next.start} 시작) 시작 전날`
       : '후: 다음 회차 일정이 없어 끝난 다음 날부터 오늘까지 열린 구간',
-    ...commonRules(definitions, issue.targets),
+    ...commonRules(sources, issue.targets),
   ];
 }
 
-function periodRules(definitions: IssueDefinitions, issue: PeriodIssue) {
+function periodRules(sources: IssueSource[], issue: PeriodIssue) {
   return [
     `이슈 기간: ${issue.start} ~ ${issue.end ?? '열림(오늘까지)'}`,
     issue.keywords.length
@@ -608,6 +585,6 @@ function periodRules(definitions: IssueDefinitions, issue: PeriodIssue) {
       : '비교 기간: 두지 않음.',
     '부정 중 공정성: 부정 판정 가운데 주제가 공정성·확률인 비율입니다. 강한 부정은 판정 강도가 뚜렷한 의견(strong)인 것입니다.',
     '근거 목록: 부정·혼합·긍정·중립·보류·미분류 다음에 판단 제외까지 보여 줍니다. 같은 판정 안에서는 요지에 하위 키워드가 들어간 기록, 뚜렷한 의견, 공정성 순입니다. 판단 제외는 어떤 숫자에도 의견으로 세지 않습니다.',
-    ...commonRules(definitions, issue.targets),
+    ...commonRules(sources, issue.targets),
   ];
 }

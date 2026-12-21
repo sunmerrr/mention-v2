@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { HourlySource } from './hourly';
 
 /**
  * Issues: one specific matter whose opinions are read on their own page. Two kinds share one
@@ -86,20 +85,39 @@ export const issueKindNames: Record<IssueKind, string> = {
   period: '기간형',
 };
 
-export const eventSourceSchema = z.enum(['kakao', 'pokergosu']);
+/**
+ * Where opinions are collected. Issues never name a source in code: every count, table and
+ * sentence is made by walking this list, so a new source needs an entry here (and a reader on
+ * the server) and nothing on the issues page.
+ */
+export const issueSourceSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/u, '영문 소문자로 시작하는 id'),
+  /** Full name, as in "포커고수". */
+  name: z.string().trim().min(1).max(40),
+  /** Short name used when sources are listed together, as in "카톡·포고 합산". */
+  short: z.string().trim().min(1).max(20),
+  /** What the source's daily volume counts (messages, posts); the per-10,000 denominator. */
+  unit: z.string().trim().min(1).max(20),
+  /** Path of a record's detail page without the id, as in "/posts/". */
+  detail: z.string().regex(/^\/[a-z0-9/-]*\/$/u),
+  /**
+   * First Korean day the source was collected. Days before it have no data, so they are shown
+   * as missing instead of counted as zero.
+   */
+  collectedFrom: day,
+});
+export type IssueSource = z.infer<typeof issueSourceSchema>;
 export const issueDefinitionsSchema = z
   .object({
     /** The issues people registered; only these are listed. */
     issues: z.array(issueSchema).max(100),
     /** Tournament schedules, read only to place the phases of tournament issues. */
     series: z.array(eventSeriesSchema).max(50),
-    /**
-     * First Korean day each source was collected. Days before it have no data, so they are
-     * shown as missing instead of counted as zero.
-     */
-    collectedFrom: z.object({ kakao: day, pokergosu: day }),
+    sources: z.array(issueSourceSchema).min(1).max(20),
   })
   .superRefine((value, context) => {
+    if (new Set(value.sources.map(({ id }) => id)).size !== value.sources.length)
+      context.addIssue({ code: 'custom', message: '출처 id가 중복됐습니다.' });
     if (new Set(value.series.map(({ id }) => id)).size !== value.series.length)
       context.addIssue({ code: 'custom', message: '시리즈 id가 중복됐습니다.' });
     if (new Set(value.issues.map(({ id }) => id)).size !== value.issues.length)
@@ -183,7 +201,24 @@ export const defaultIssueDefinitions: IssueDefinitions = {
       ],
     },
   ],
-  collectedFrom: { kakao: '2026-11-03', pokergosu: '2026-11-12' },
+  sources: [
+    {
+      id: 'kakao',
+      name: '카톡',
+      short: '카톡',
+      unit: '메시지',
+      detail: '/conversations/',
+      collectedFrom: '2026-11-03',
+    },
+    {
+      id: 'pokergosu',
+      name: '포커고수',
+      short: '포고',
+      unit: '글',
+      detail: '/posts/',
+      collectedFrom: '2026-11-12',
+    },
+  ],
 };
 
 export function shiftDay(value: string, days: number) {
@@ -414,19 +449,19 @@ export interface EventAspect {
 }
 export interface EventTargetSummary {
   name: string;
-  kakao: EventTally;
-  pokergosu: EventTally;
+  /** Per source id. */
+  bySource: Record<string, EventTally>;
   all: EventTally;
   /** Opinions (not excluded) per collected day, per source; null without collected days. */
-  perDay: Record<HourlySource, number | null>;
-  /** Kakao opinions per 10,000 Kakao messages of the collected days. */
-  per10kMessages: number | null;
+  perDay: Record<string, number | null>;
+  /** Opinions per 10,000 units (messages, posts) of the same source on its collected days. */
+  per10k: Record<string, number | null>;
   /** Aspects with a negative or mixed opinion, most negative first. */
   aspects: EventAspect[];
 }
 export interface EventRoom {
-  source: HourlySource;
-  /** Kakao room id; null for Pokergosu. */
+  source: string;
+  /** The room id where the source has one (a Kakao room); null otherwise. */
   roomId: string | null;
   room: string;
   /** Conversations or posts with an opinion (not excluded) on any series target. */
@@ -438,7 +473,7 @@ export interface EventRoom {
   firstAt: number;
 }
 export interface EventRecord {
-  source: HourlySource;
+  source: string;
   /** Conversation or post id, for the detail page. */
   id: string;
   target: string;
@@ -459,7 +494,7 @@ export interface EventPhaseSource {
   collectedFrom: string;
   /** Null when the phase does not exist (back-to-back occurrences). */
   window: EventPhaseWindow | null;
-  /** Days of the window that actually have collected Kakao messages or Pokergosu posts. */
+  /** Days of the window on which the source collected anything at all. */
   collectedDays: number;
   /** Records dated inside the phase but before the source was collected; not counted. */
   uncounted: number;
@@ -473,16 +508,14 @@ export interface EventPhaseSummary {
   to: string | null;
   status: EventPhaseStatus | 'none';
   days: number;
-  sources: Record<HourlySource, EventPhaseSource>;
-  /** Kakao messages of every collected room (excluded rooms left out) on the collected days. */
-  messages: number;
-  /** Pokergosu posts captured with a publish time on the collected days, keyword or not. */
-  forumPosts: number;
+  sources: Record<string, EventPhaseSource>;
+  /** Per source: everything it collected on its collected days (messages, posts). */
+  volume: Record<string, number>;
   targets: EventTargetSummary[];
   /** Where the series targets were talked about, in order of first appearance. */
   rooms: EventRoom[];
-  /** Kakao connection breaks recorded in the phase: messages around them may be missing. */
-  gaps: { at: number; reason: string }[];
+  /** Collection breaks a source recorded in the phase: records around them may be missing. */
+  gaps: { source: string; at: number; reason: string }[];
   /**
    * The records behind the numbers: negative, mixed, positive, then the rest, clear opinions and
    * fairness first, newest first. Excluded records are listed only for period issues (last),
@@ -496,9 +529,11 @@ export interface EventDay {
   day: string;
   phase: IssueWindowKey | null;
   /** Null on a day before the source was collected (no data, not zero). */
-  messages: number | null;
-  forumPosts: number | null;
-  counts: { target: string; source: HourlySource; label: EventLabel; count: number }[];
+  /** Per source: what it collected that day; null before the source was collected. */
+  volume: Record<string, number | null>;
+  counts: { target: string; source: string; label: EventLabel; count: number }[];
+  /** Negative judgements of the day by aspect (null: no aspect). */
+  negativeAspects: { target: string; source: string; aspect: string | null; count: number }[];
 }
 export interface IssueView {
   id: string;
@@ -523,7 +558,8 @@ export interface IssueListPayload {
   stored: 'default' | 'saved';
   revision: number;
   today: string;
-  collectedFrom: Record<HourlySource, string>;
+  /** The sources that can be read, in order. */
+  sources: IssueSource[];
   /** Registered issues that share a day with the collection. */
   issues: IssueView[];
   /** Registered issues left out because none of their days were collected. */
@@ -533,6 +569,8 @@ export interface IssueListPayload {
 }
 export interface IssueOpinionsPayload {
   readAt: number;
+  /** The sources that were read, in order; every per-source record is keyed by their ids. */
+  sources: IssueSource[];
   today: string;
   stored: 'default' | 'saved';
   revision: number;
