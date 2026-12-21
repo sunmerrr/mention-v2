@@ -31,10 +31,11 @@ import { config } from '../../src/shared/config/index.js';
 // Every record below is synthetic.
 const policy = {
   version: 1,
-  keywords: ['APL', '포커룰루', '팀전', '길드'],
+  keywords: ['APL', '포커룰루', '팀전', '길드', '소예'],
   keyword_groups: [
     { id: 'apl', name: 'APL', kind: 'event', keywords: ['APL'] },
     { id: 'lulu', name: '포커룰루', kind: 'service', keywords: ['포커룰루', '팀전', '길드'] },
+    { id: 'sent', name: 'SENT', kind: 'person', keywords: ['소예'] },
   ],
   sources: { kakao: { disabled: [] }, pokergosu: { disabled: [] } },
 };
@@ -60,6 +61,15 @@ const definitions = {
     { ...team, id: 'team', name: '합성 팀전' },
     { ...team, id: 'team-q', name: '합성 팀전 검색', query: '몰아', compare: false },
     { ...team, id: 'old', name: '수집 전 이슈', start: '2026-10-01', end: '2026-10-20' },
+    // No targets: every keyword group of the policy, however many there are.
+    {
+      ...team,
+      id: 'all-groups',
+      name: '모든 그룹',
+      targets: [],
+      keywords: [],
+      compare: false,
+    },
   ],
   series: [
     {
@@ -284,7 +294,16 @@ describe('issue opinions on PostgreSQL', () => {
     });
     expect(await issues.read()).toMatchObject({ stored: 'saved', revision: 1 });
     const saved = await opinions.list(at('2026-11-15T12:00:00'));
-    expect(saved.issues.map(({ id }) => id)).toEqual(['second-issue', 'team', 'team-q']);
+    expect(saved.issues.map(({ id }) => id)).toEqual([
+      'second-issue',
+      'team',
+      'team-q',
+      'all-groups',
+    ]);
+    expect(saved.issues.at(-1)).toMatchObject({
+      allTargets: true,
+      targets: ['APL', '포커룰루', 'SENT'],
+    });
     expect(saved.hidden).toEqual([
       { id: 'old', name: '수집 전 이슈', from: '2026-10-01', to: '2026-10-20' },
     ]);
@@ -507,6 +526,20 @@ describe('issue opinions on PostgreSQL', () => {
     expect(alone.lines.find(({ key }) => key === 'evidence')?.evidence?.record.source).toBe(
       'discord',
     );
+  });
+
+  it('reads every keyword group when an issue names none, a quiet one as 0', async () => {
+    const read = await opinions.read('all-groups', at('2026-11-15T12:00:00'));
+    expect(read.issue).toMatchObject({ allTargets: true, targets: ['APL', '포커룰루', 'SENT'] });
+    const [period] = read.phases;
+    expect(period?.targets.map(({ name }) => name)).toEqual(['APL', '포커룰루', 'SENT']);
+    expect(period?.targets.find(({ name }) => name === 'SENT')?.all.total).toBe(0);
+    expect(period?.targets.find(({ name }) => name === 'APL')?.all.total).toBeGreaterThan(0);
+    const lines = issueBriefing(read, '', '').lines.map(({ text }) => text);
+    expect(
+      lines.some((line) => line.startsWith('SENT: 의견 0건') && line.includes('0건(조용함)')),
+    ).toBe(true);
+    expect(read.rules.some((rule) => rule.includes('모든 키워드 그룹'))).toBe(true);
   });
 
   it('answers 404 for an issue or an old event address that is not defined', async () => {

@@ -124,7 +124,9 @@ export class IssueOpinions {
     const today = koreanDay(now.getTime());
     const sources = this.sources(definitions).map(({ source }) => source);
     const collectedFrom = earliestCollection(sources);
-    const views = definitions.issues.map((issue) => view(definitions, issue));
+    const { policy } = await this.keywords.policy();
+    const groupNames = policy.keyword_groups.map(({ name }) => name);
+    const views = definitions.issues.map((issue) => view(definitions, issue, groupNames));
     return {
       stored,
       revision,
@@ -178,6 +180,12 @@ export class IssueOpinions {
     const today = koreanDay(now.getTime());
     const readable = this.sources(definitions);
     const sources = readable.map(({ source }) => source);
+    const { policy } = await this.keywords.policy();
+    const groupNames = policy.keyword_groups.map(({ name }) => name);
+    const groups = new Set(groupNames);
+    // No targets: every keyword group, so a group added later is read without editing the issue.
+    const shown = view(definitions, issue, groupNames);
+    const targets = shown.targets;
     const ids = sources.map(({ id }) => id);
     const collectedFrom = Object.fromEntries(sources.map((s) => [s.id, s.collectedFrom]));
     const earliest = earliestCollection(sources);
@@ -222,28 +230,25 @@ export class IssueOpinions {
     const period = issue.kind === 'period' ? issue : null;
     const scopeWords = new Set(period?.keywords ?? []);
     const query = period?.query.trim().toLowerCase() ?? '';
-    const [read, { policy }] = await Promise.all([
+    const read =
       from && to
-        ? Promise.all(
+        ? await Promise.all(
             readable.map(async ({ reader }) => {
               const [rows, volume, gaps] = await Promise.all([
-                reader.rows({ from, to, labels: eventLabels, targets: issue.targets, q: query }),
+                reader.rows({ from, to, labels: eventLabels, targets, q: query }),
                 reader.volume(from, to),
                 reader.gaps ? reader.gaps(from, to) : [],
               ]);
               return { id: reader.id, rows, volume, gaps };
             }),
           )
-        : [],
-      this.keywords.policy(),
-    ]);
+        : [];
     const allRows = read.flatMap(({ rows }) => rows);
     const volumes = new Map(read.map(({ id, volume }) => [id, volume]));
     const gaps = read.flatMap(({ id, gaps }) => gaps.map((gap) => ({ source: id, ...gap })));
-    const groups = new Set(policy.keyword_groups.map(({ name }) => name));
     const targetWords = new Set(
       policy.keyword_groups
-        .filter(({ name }) => issue.targets.includes(name))
+        .filter(({ name }) => targets.includes(name))
         .flatMap(({ keywords }) => keywords),
     );
     const matchedOf = (row: IssueRow) =>
@@ -317,8 +322,8 @@ export class IssueOpinions {
       summaries.map(({ key }) => [
         key,
         {
-          tallies: new Map(issue.targets.map((name) => [name, perSource(tally)])),
-          aspects: new Map(issue.targets.map((name) => [name, new Map()])),
+          tallies: new Map(targets.map((name) => [name, perSource(tally)])),
+          aspects: new Map(targets.map((name) => [name, new Map()])),
           rooms: new Map(),
           records: [],
         },
@@ -419,7 +424,7 @@ export class IssueOpinions {
     for (const summary of summaries) {
       const bucket = buckets.get(summary.key);
       if (!bucket) continue;
-      summary.targets = issue.targets.map((name): EventTargetSummary => {
+      summary.targets = targets.map((name): EventTargetSummary => {
         const own = bucket.tallies.get(name) ?? perSource(tally);
         const bySource = perSource((id) => finish(own[id] ?? tally()));
         const days = (id: string) => summary.sources[id]?.collectedDays ?? 0;
@@ -490,13 +495,13 @@ export class IssueOpinions {
       today,
       stored,
       revision,
-      issue: view(definitions, issue),
+      issue: shown,
       previous,
       next,
       rules:
         issue.kind === 'tournament'
-          ? tournamentRules(sources, issue, view(definitions, issue), previous, next)
-          : periodRules(sources, issue),
+          ? tournamentRules(sources, shown, previous, next)
+          : periodRules(sources, issue, shown),
       unknownTargets: issue.targets.filter((name) => !groups.has(name)),
       unknownKeywords: [...scopeWords].filter((word) => !targetWords.has(word)),
       phases: summaries,
@@ -509,14 +514,15 @@ function earliestCollection(sources: IssueSource[]) {
   return sources.map(({ collectedFrom }) => collectedFrom).sort()[0] ?? '9999-12-31';
 }
 
-function view(definitions: IssueDefinitions, issue: Issue): IssueView {
+function view(definitions: IssueDefinitions, issue: Issue, groupNames: string[]): IssueView {
   const range = issueRange(issue, definitions.series);
   const base = {
     id: issue.id,
     name: issue.name,
     kind: issue.kind,
     description: issue.description ?? null,
-    targets: issue.targets,
+    targets: issue.targets.length ? issue.targets : groupNames,
+    allTargets: issue.targets.length === 0,
     ...range,
   };
   if (issue.kind === 'period')
@@ -541,9 +547,11 @@ function view(definitions: IssueDefinitions, issue: Issue): IssueView {
   };
 }
 
-function commonRules(sources: IssueSource[], targets: string[]) {
+function commonRules(sources: IssueSource[], targets: string[], all: boolean) {
   return [
-    `대상: ${targets.join(', ')} (키워드 관리의 대상 이름)`,
+    all
+      ? `대상: 키워드 관리의 모든 키워드 그룹(지금 ${targets.join(', ')}). 그룹이 늘면 자동으로 들어갑니다.`
+      : `대상: ${targets.join(', ')} (키워드 관리의 대상 이름)`,
     `${sources.map(({ name, collectedFrom }) => `${name} 수집 시작 ${collectedFrom}`).join(', ')}: 그 전 날짜는 '데이터 없음'이며 0으로 세지 않습니다.`,
     '날짜: 출처마다 그 기록의 한국 시간 날짜(대화는 분류 시각, 글은 게시 시각) 기준입니다.',
     '판정 완료율: (긍정·부정·혼합·중립·판단 제외) ÷ 전체. 판단 보류·미분류·재판정 대기는 미완료입니다.',
@@ -555,7 +563,6 @@ function commonRules(sources: IssueSource[], targets: string[]) {
 
 function tournamentRules(
   sources: IssueSource[],
-  issue: Issue,
   shown: IssueView,
   previous: { name: string; end: string } | null,
   next: { name: string; start: string } | null,
@@ -569,11 +576,11 @@ function tournamentRules(
     next
       ? `후: 끝난 다음 날 ~ 다음 회차(${next.name}, ${next.start} 시작) 시작 전날`
       : '후: 다음 회차 일정이 없어 끝난 다음 날부터 오늘까지 열린 구간',
-    ...commonRules(sources, issue.targets),
+    ...commonRules(sources, shown.targets, shown.allTargets),
   ];
 }
 
-function periodRules(sources: IssueSource[], issue: PeriodIssue) {
+function periodRules(sources: IssueSource[], issue: PeriodIssue, shown: IssueView) {
   return [
     `이슈 기간: ${issue.start} ~ ${issue.end ?? '열림(오늘까지)'}`,
     issue.keywords.length
@@ -585,6 +592,6 @@ function periodRules(sources: IssueSource[], issue: PeriodIssue) {
       : '비교 기간: 두지 않음.',
     '부정 중 공정성: 부정 판정 가운데 주제가 공정성·확률인 비율입니다. 강한 부정은 판정 강도가 뚜렷한 의견(strong)인 것입니다.',
     '근거 목록: 부정·혼합·긍정·중립·보류·미분류 다음에 판단 제외까지 보여 줍니다. 같은 판정 안에서는 요지에 하위 키워드가 들어간 기록, 뚜렷한 의견, 공정성 순입니다. 판단 제외는 어떤 숫자에도 의견으로 세지 않습니다.',
-    ...commonRules(sources, issue.targets),
+    ...commonRules(sources, shown.targets, shown.allTargets),
   ];
 }

@@ -49,8 +49,11 @@ const issueBase = {
   id: slug,
   name,
   description: z.string().trim().max(300).optional(),
-  /** Keyword-group names (keyword settings) whose opinions the issue is read through. */
-  targets: z.array(target).min(1).max(20),
+  /**
+   * Keyword-group names (keyword settings) the issue is narrowed to. Empty: every keyword group,
+   * including ones added later, without editing the issue.
+   */
+  targets: z.array(target).max(20),
 };
 export const tournamentIssueSchema = z.object({
   ...issueBase,
@@ -157,7 +160,7 @@ export const defaultIssueDefinitions: IssueDefinitions = {
       kind: 'tournament',
       name: 'APL 윈터 게임즈 2026',
       description: 'APL WINTER GAMES 전·중·후 여론 비교',
-      targets: ['APL', '포커룰루'],
+      targets: [],
       series: 'apl',
       occurrence: '2026-winter-games',
     },
@@ -540,7 +543,10 @@ export interface IssueView {
   name: string;
   kind: IssueKind;
   description: string | null;
+  /** The keyword groups read: the issue's own, or every group when it names none. */
   targets: string[];
+  /** The issue names no targets, so every keyword group is read. */
+  allTargets: boolean;
   /** The days the issue covers by its rule; null ends are open. */
   from: string | null;
   to: string | null;

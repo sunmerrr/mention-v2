@@ -14,6 +14,7 @@ import {
   formatPercent,
   type IssueSourceFilter,
   koreanClock,
+  matchesTarget,
   monthDay,
   windowName,
 } from '@app/shared/monitoring/domain/issue-report';
@@ -106,7 +107,11 @@ function dayCounts(day: EventDay, target: string, filter: IssueSourceFilter) {
     negative = 0,
     other = 0;
   for (const count of day.counts) {
-    if (count.target !== target || !pick(filter, count.source) || count.label === 'excluded')
+    if (
+      !matchesTarget(target, count.target) ||
+      !pick(filter, count.source) ||
+      count.label === 'excluded'
+    )
       continue;
     if (count.label === 'positive') positive += count.count;
     else if (count.label === 'negative') negative += count.count;
@@ -444,7 +449,11 @@ export function fairnessSeries(
   return data.days.map((day) => {
     if (day.phase !== 'period') return null;
     for (const row of day.negativeAspects)
-      if (row.target === target && pick(filter, row.source) && row.aspect === 'fairness')
+      if (
+        matchesTarget(target, row.target) &&
+        pick(filter, row.source) &&
+        row.aspect === 'fairness'
+      )
         total += row.count;
     return total;
   });
@@ -462,8 +471,9 @@ export function SlopeChart({
   const { bind, view } = useTip();
   const phases = data.phases;
   const many = data.issue.targets.length;
-  const panel = many > 1 && width >= 520 ? (width - 12) / 2 : width;
-  const height = 170,
+  const columns = Math.min(many, width >= 1000 ? 3 : width >= 520 ? 2 : 1);
+  const panel = (width - 12 * (columns - 1)) / columns;
+  const height = columns === 1 ? 130 : 170,
     top = 28,
     bottom = 30,
     side = 46;
@@ -478,11 +488,18 @@ export function SlopeChart({
             phase,
             negative: tally.counts.negative / days,
             positive: tally.counts.positive / days,
+            opinions: tally.opinions,
             days,
           }
-        : { phase, negative: null, positive: null, days };
+        : { phase, negative: null, positive: null, opinions: 0, days };
     }),
   }));
+  // A target with no opinion shows as 0 (quiet), one under one a day as 적음, never as missing.
+  const quiet = (points: { opinions: number; days: number; negative: number | null }[]) => {
+    const last = points.filter((p) => p.negative !== null).at(-1);
+    if (!last) return '';
+    return last.opinions === 0 ? ' · 0건' : last.opinions < last.days ? ' · 적음' : '';
+  };
   const max = Math.max(
     0.1,
     ...series.flatMap(({ points }) => points.flatMap((p) => [p.negative ?? 0, p.positive ?? 0])),
@@ -512,6 +529,7 @@ export function SlopeChart({
               >
                 <text className="issue-panel-title" x={4} y={14}>
                   {target}
+                  {quiet(points)}
                 </text>
                 {points.map((p, index) => (
                   <g key={p.phase.key}>
@@ -624,7 +642,11 @@ export function AspectHeatmap({
     for (const day of data.days)
       if (day.phase === phase.key)
         for (const row of day.negativeAspects)
-          if (row.target === target && pick(filter, row.source) && row.aspect === aspect)
+          if (
+            matchesTarget(target, row.target) &&
+            pick(filter, row.source) &&
+            row.aspect === aspect
+          )
             count += row.count;
     return { count, mean: days ? count / days : 0 };
   };
@@ -632,7 +654,7 @@ export function AspectHeatmap({
     ...new Set(
       data.days.flatMap((day) =>
         day.negativeAspects
-          .filter((row) => row.target === target && pick(filter, row.source))
+          .filter((row) => matchesTarget(target, row.target) && pick(filter, row.source))
           .map((row) => row.aspect),
       ),
     ),
@@ -764,7 +786,7 @@ export function AspectBars({
     for (const day of data.days)
       if (day.phase === key)
         for (const row of day.negativeAspects)
-          if (row.target === target && pick(filter, row.source))
+          if (matchesTarget(target, row.target) && pick(filter, row.source))
             counts.set(row.aspect, (counts.get(row.aspect) ?? 0) + row.count);
     return counts;
   };
@@ -870,7 +892,9 @@ export function RoomStrip({
     .flatMap((phase) => phase.records)
     .filter(
       (record) =>
-        record.target === target && record.label !== 'excluded' && pick(filter, record.source),
+        matchesTarget(target, record.target) &&
+        record.label !== 'excluded' &&
+        pick(filter, record.source),
     );
   const rooms = new Map<string, { name: string; first: number; records: EventRecord[] }>();
   for (const record of records) {

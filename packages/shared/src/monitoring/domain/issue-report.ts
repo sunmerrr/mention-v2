@@ -68,14 +68,44 @@ export function recordPath(
   return `${sourceOf(sources, record.source)?.detail ?? '/'}${encodeURIComponent(record.id)}`;
 }
 
+/** '' as a target: every target of the issue together (a record on two targets counts twice). */
+export const ALL_TARGETS = '';
+export const matchesTarget = (target: string, name: string) => !target || name === target;
+
+function sumTallies(tallies: EventTally[]): EventTally {
+  const sum: EventTally = {
+    counts: Object.fromEntries(eventLabels.map((label) => [label, 0])) as EventTally['counts'],
+    human: Object.fromEntries(eventLabels.map((label) => [label, 0])) as EventTally['human'],
+    stale: 0,
+    total: 0,
+    opinions: 0,
+    completion: null,
+  };
+  let judged = 0;
+  for (const tally of tallies) {
+    for (const label of eventLabels) {
+      sum.counts[label] += tally.counts[label];
+      sum.human[label] += tally.human[label];
+    }
+    sum.stale += tally.stale;
+    sum.total += tally.total;
+    sum.opinions += tally.opinions;
+    judged += (tally.completion ?? 0) * tally.total;
+  }
+  sum.completion = sum.total ? judged / sum.total : null;
+  return sum;
+}
+
 export function tallyOf(
   phase: EventPhaseSummary,
   target: string,
   filter: IssueSourceFilter,
 ): EventTally | undefined {
-  const own = phase.targets.find(({ name }) => name === target);
-  if (!own) return undefined;
-  return filter ? own.bySource[filter] : own.all;
+  const own = phase.targets.filter(({ name }) => matchesTarget(target, name));
+  if (!own.length) return undefined;
+  const pick = own.map((item) => (filter ? item.bySource[filter] : item.all));
+  if (pick.some((tally) => !tally)) return undefined;
+  return target ? pick[0] : sumTallies(pick as EventTally[]);
 }
 export const humanTotal = (tally: EventTally) =>
   eventLabels.reduce((sum, label) => sum + tally.human[label], 0);
@@ -150,7 +180,23 @@ export interface Briefing {
 }
 
 function negatives(phase: EventPhaseSummary, target: string) {
-  const aspects = phase.targets.find(({ name }) => name === target)?.aspects ?? [];
+  const merged = new Map<string | null, EventPhaseSummary['targets'][number]['aspects'][number]>();
+  for (const own of phase.targets.filter(({ name }) => matchesTarget(target, name)))
+    for (const row of own.aspects) {
+      const entry = merged.get(row.aspect) ?? {
+        aspect: row.aspect,
+        negative: 0,
+        strongNegative: 0,
+        mixed: 0,
+        positive: 0,
+      };
+      entry.negative += row.negative;
+      entry.strongNegative += row.strongNegative;
+      entry.mixed += row.mixed;
+      entry.positive += row.positive;
+      merged.set(row.aspect, entry);
+    }
+  const aspects = [...merged.values()].sort((a, b) => b.negative - a.negative);
   return {
     aspects,
     total: aspects.reduce((sum, row) => sum + row.negative, 0),
@@ -291,7 +337,7 @@ function periodLines(payload: IssueOpinionsPayload, target: string, filter: stri
   // Records come sorted: negative first, those whose summary names a sub-keyword first.
   const strongest = period.records.find(
     (record) =>
-      record.target === target &&
+      matchesTarget(target, record.target) &&
       record.label === 'negative' &&
       (!filter || record.source === filter),
   );
@@ -308,13 +354,39 @@ function periodLines(payload: IssueOpinionsPayload, target: string, filter: stri
   return lines;
 }
 
+/**
+ * Every target of the main window in one line each, so a quiet target shows as 0, not missing.
+ * "적음": fewer opinions than days with data (under one a day).
+ */
+export function targetLines(payload: IssueOpinionsPayload, filter: IssueSourceFilter) {
+  const main = payload.phases.filter(begun).at(-1);
+  if (!main) return [];
+  const days = dataDays(payload, main.key, filter);
+  return payload.issue.targets.map((name): BriefingLine => {
+    const tally = tallyOf(main, name, filter);
+    const opinions = tally?.opinions ?? 0;
+    const negative = tally?.counts.negative ?? 0;
+    const note = opinions === 0 ? ' · 0건(조용함)' : opinions < days ? ' · 적음' : '';
+    return {
+      key: `target:${name}`,
+      phase: main.key,
+      text: `${name}: 의견 ${formatCount(opinions)}건, 하루 평균 부정 ${days ? formatDecimal(negative / days) : '-'}건, 부정 비율 ${opinions ? formatPercent(negative / opinions) : '-'}${note}`,
+    };
+  });
+}
+
 export function issueBriefing(
   payload: IssueOpinionsPayload,
   target: string,
   filter: IssueSourceFilter,
 ): Briefing {
-  const lines =
-    payload.issue.kind === 'period'
+  const every = !target && payload.issue.targets.length > 1;
+  const lines = every
+    ? [
+        ...targetLines(payload, filter),
+        ...tournamentLines(payload, target, filter).filter(({ key }) => key === 'upcoming'),
+      ]
+    : payload.issue.kind === 'period'
       ? periodLines(payload, target, filter)
       : tournamentLines(payload, target, filter);
   const main =
@@ -335,7 +407,7 @@ export function issueBriefing(
           .join('')}`
       : null;
   return {
-    title: `브리핑 · ${target}`,
+    title: `브리핑 · ${target || (payload.issue.allTargets ? '모든 대상' : payload.issue.targets.join('·'))}`,
     lines,
     footnote,
     completion: tally?.completion ?? null,

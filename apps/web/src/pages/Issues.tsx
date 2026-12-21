@@ -19,6 +19,7 @@ import {
   type IssueSourceFilter,
   issueBriefing,
   issueTableRows,
+  matchesTarget,
   monthDay,
   recordPath,
   sourceLabel,
@@ -398,9 +399,29 @@ function Rooms({ data, source }: { data: IssueOpinionsPayload; source: IssueSour
 
 function Aspects({ data, target }: { data: IssueOpinionsPayload; target: string }) {
   const phases = started(data);
+  /** Aspect rows of a window for the target, or merged across every target for ''. */
+  const aspectsOf = (phase: EventPhaseSummary) => {
+    const merged = new Map<string | null, (typeof phase.targets)[number]['aspects'][number]>();
+    for (const own of phase.targets.filter(({ name }) => matchesTarget(target, name)))
+      for (const row of own.aspects) {
+        const entry = merged.get(row.aspect) ?? {
+          aspect: row.aspect,
+          negative: 0,
+          strongNegative: 0,
+          mixed: 0,
+          positive: 0,
+        };
+        entry.negative += row.negative;
+        entry.strongNegative += row.strongNegative;
+        entry.mixed += row.mixed;
+        entry.positive += row.positive;
+        merged.set(row.aspect, entry);
+      }
+    return [...merged.values()];
+  };
   const names = new Map<string, string>();
   for (const phase of phases)
-    for (const { aspect } of phase.targets.find(({ name }) => name === target)?.aspects ?? [])
+    for (const { aspect } of aspectsOf(phase))
       names.set(
         aspect ?? '',
         aspect && aspect in opinionAspectNames
@@ -409,9 +430,7 @@ function Aspects({ data, target }: { data: IssueOpinionsPayload; target: string 
       );
   if (!names.size) return <Empty>부정·혼합 의견이 없습니다.</Empty>;
   const row = (phase: EventPhaseSummary, aspect: string) =>
-    phase.targets
-      .find(({ name }) => name === target)
-      ?.aspects.find((item) => (item.aspect ?? '') === aspect);
+    aspectsOf(phase).find((item) => (item.aspect ?? '') === aspect);
   const cell = (phase: EventPhaseSummary, aspect: string) => {
     const own = row(phase, aspect);
     if (!own) return '0';
@@ -529,7 +548,7 @@ function Records({
   const pick = (phase: EventPhaseSummary) =>
     phase.records.filter(
       (record) =>
-        record.target === target &&
+        matchesTarget(target, record.target) &&
         (!source || record.source === source) &&
         (!label || record.label === label) &&
         (!words || `${record.summary ?? ''} ${record.room ?? ''}`.toLowerCase().includes(words)),
@@ -606,7 +625,7 @@ function Evidence({
   const top = pool
     .filter(
       (record) =>
-        record.target === target &&
+        matchesTarget(target, record.target) &&
         (!source || record.source === source) &&
         (!day || record.day === day),
     )
@@ -720,10 +739,14 @@ export default function Issues() {
     [list.data, requested],
   );
   const issueId = issue?.id ?? '';
+  // Several targets start on every target together; one target is simply that target.
+  const requestedTarget = params.get('target') ?? '';
   const target =
-    (issue?.targets.includes(params.get('target') ?? '') ? params.get('target') : null) ||
-    issue?.targets[0] ||
-    '';
+    issue && issue.targets.length === 1
+      ? (issue.targets[0] ?? '')
+      : issue?.targets.includes(requestedTarget)
+        ? requestedTarget
+        : '';
   const [chosen, setSource] = useState<IssueSourceFilter>('');
   const sources = list.data?.sources ?? [];
   const source = sources.some(({ id }) => id === chosen) ? chosen : '';
@@ -766,16 +789,24 @@ export default function Issues() {
                 ))}
               </Select.Content>
             </Select.Root>
-            <Select.Root value={target} onValueChange={(value) => update({ target: value })}>
-              <Select.Trigger aria-label="대상" />
-              <Select.Content>
-                {(issue?.targets ?? []).map((name) => (
-                  <Select.Item key={name} value={name}>
-                    {name}
-                  </Select.Item>
-                ))}
-              </Select.Content>
-            </Select.Root>
+            {(issue?.targets.length ?? 0) > 1 && (
+              <Select.Root
+                value={target || 'all'}
+                onValueChange={(value) => update({ target: value === 'all' ? undefined : value })}
+              >
+                <Select.Trigger aria-label="대상">
+                  {target || `모든 대상 (${issue?.targets.length ?? 0})`}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="all">모든 대상 ({issue?.targets.length ?? 0})</Select.Item>
+                  {(issue?.targets ?? []).map((name) => (
+                    <Select.Item key={name} value={name}>
+                      {name}
+                    </Select.Item>
+                  ))}
+                </Select.Content>
+              </Select.Root>
+            )}
             {options.length > 1 && (
               <Select.Root
                 value={source || 'all'}
