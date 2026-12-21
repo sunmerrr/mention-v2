@@ -243,7 +243,7 @@ export function monitorRecord(value: unknown): MonitorSnapshot {
     n.page > 7 ||
     n.cycle < 1 ||
     n.cyclesCompleted > n.cycle ||
-    n.cycleRequests > 14 ||
+    n.cycleRequests > (input.search ? 28 : 14) ||
     n.matchedThreads > n.threadsSaved ||
     n.threadsSaved > n.navigations ||
     n.metadataWarnings > n.threadsSaved
@@ -319,7 +319,7 @@ export function monitorRecord(value: unknown): MonitorSnapshot {
   }
   const previousHeadIds = head('previousHeadIds'),
     currentHeadIds = head('currentHeadIds');
-  if (!Array.isArray(input.queue) || input.queue.length > 6 || n.index > input.queue.length)
+  if (!Array.isArray(input.queue) || input.queue.length > 24 || n.index > input.queue.length)
     fail('INVALID_MONITOR_PLAN');
   const queue = input.queue.map((v) => {
     const p = object(v, 'INVALID_MONITOR_PLAN'),

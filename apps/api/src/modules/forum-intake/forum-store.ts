@@ -186,13 +186,13 @@ export class ForumStore {
         ...SEARCH_PAGES.map((page) => `${input.url}&page=${page}`),
       ]),
       inArray(forumDiscoveries.nativeId, input.ids),
+      isNull(forumThreads.capturedAt),
       isNull(forumThreads.readError),
     );
     const rows = await this.db
       .select({
         id: forumThreads.nativeId,
         url: forumThreads.url,
-        capturedAt: forumThreads.capturedAt,
       })
       .from(forumDiscoveries)
       .innerJoin(
@@ -203,16 +203,12 @@ export class ForumStore {
         ),
       )
       .where(matching)
-      .orderBy(
-        sql`${forumThreads.capturedAt} asc nulls first`,
-        sql`length(${forumThreads.nativeId}) desc`,
-        desc(forumThreads.nativeId),
-      );
+      .orderBy(sql`length(${forumThreads.nativeId}) desc`, desc(forumThreads.nativeId));
     // A post seen on more than one result page (or an earlier run of the search) is planned once.
     const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
     return {
-      queue: unique.slice(0, 6).map(({ id, url }) => ({ id, url })),
-      pending_threads: unique.filter((row) => !row.capturedAt).length,
+      queue: unique.slice(0, 24).map(({ id, url }) => ({ id, url })),
+      pending_threads: unique.length,
     };
   }
   async capture(principal: CollectorPrincipal, raw: unknown) {

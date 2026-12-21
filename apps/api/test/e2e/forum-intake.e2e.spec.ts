@@ -5,9 +5,11 @@ import { Test } from '@nestjs/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../../src/db/client.js';
 import { collectorCommands } from '../../src/db/schema.js';
+import { OwnerClient } from '../../src/modules/connection/owner-client.js';
+import { OwnerIngest } from '../../src/modules/connection/owner-ingest.service.js';
 import { ForumControl } from '../../src/modules/forum-intake/forum-control.js';
 import { ForumController } from '../../src/modules/forum-intake/forum-controller.js';
 import { ForumStore } from '../../src/modules/forum-intake/forum-store.js';
@@ -159,6 +161,26 @@ describe('independent flat forum intake on PostgreSQL', () => {
       await c.pool.end();
     }
   });
+  it('queues up to 24 search results and counts all pending posts', async () => {
+    const url = 'https://www.pokergosu.com/free/search?s=1&v=APL';
+    const ids = Array.from({ length: 25 }, (_, index) => String(1000 + index));
+    const data = ids.map((id) => ({ id, url: `https://www.pokergosu.com/free/${id}` }));
+    const saved = await app.inject({
+      method: 'POST',
+      url: `${base}/capture`,
+      headers,
+      payload: { eventId: randomUUID(), operation: 'list', page_url: url, data },
+    });
+    expect(saved.statusCode).toBe(201);
+    const plan = await app.inject({
+      method: 'POST',
+      url: `${base}/search/plan`,
+      headers,
+      payload: { url, ids },
+    });
+    expect(plan.json().queue).toHaveLength(24);
+    expect(plan.json().pending_threads).toBe(25);
+  });
   it('plans later search result pages with the first page and rejects pages past three', async () => {
     const url =
       'https://www.pokergosu.com/free/search?s=1&v=%25EA%25B0%259C%25EC%25B8%25A0%25EB%25B9%2584';
@@ -285,4 +307,67 @@ describe('independent flat forum intake on PostgreSQL', () => {
       'OWNER',
     );
   });
+  it('accepts forum content during a Kakao outage and resumes polling after recovery', async () => {
+    const enabled = config.KAKAO_EVENTS_ENABLED;
+    const cursor = config.KAKAO_START_CURSOR;
+    const instance = 'offline-test';
+    const reply = {
+      ok: true as const,
+      state: {
+        connected: true,
+        instance_id: instance,
+        initial_cursor: instance + ':owner:0',
+        event_cursor: instance + ':owner:0',
+        event_capacity: 100,
+        stream_error: null,
+      },
+      result: {
+        events: [],
+        gap: false,
+        history_sync_required: false,
+        next_cursor: instance + ':owner:0',
+      },
+      cache: {},
+    };
+    const status = vi
+      .spyOn(OwnerClient.prototype, 'status')
+      .mockResolvedValueOnce({ ...reply, state: { ...reply.state, connected: false } })
+      .mockResolvedValue(reply);
+    const events = vi
+      .spyOn(OwnerClient.prototype, 'events')
+      .mockResolvedValueOnce(reply)
+      .mockImplementation(
+        (_cursor, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(Error('aborted')), { once: true });
+          }),
+      );
+    const module = await Test.createTestingModule({
+      controllers: [ForumController],
+      providers: [OwnerIngest, { provide: ForumStore, useValue: store }],
+    }).compile();
+    const service = module.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    try {
+      config.KAKAO_EVENTS_ENABLED = true;
+      config.KAKAO_START_CURSOR = reply.state.initial_cursor;
+      await service.init();
+      await vi.waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+      const saved = await service.inject({
+        method: 'POST',
+        url: `${base}/capture`,
+        headers,
+        payload: capture(),
+      });
+      expect(saved.json().saved).toBe(true);
+      await vi.waitFor(() => expect(events.mock.calls.length).toBeGreaterThanOrEqual(2), {
+        timeout: 40000,
+      });
+    } finally {
+      await service.close();
+      status.mockRestore();
+      events.mockRestore();
+      config.KAKAO_EVENTS_ENABLED = enabled;
+      config.KAKAO_START_CURSOR = cursor;
+    }
+  }, 50000);
 });

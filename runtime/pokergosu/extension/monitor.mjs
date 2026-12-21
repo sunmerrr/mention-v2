@@ -5,6 +5,7 @@ export const MONITOR_ALARM = "mention-pokergosu-monitor";
 const BOARD = "https://www.pokergosu.com/free";
 const MAX_THREADS = 6;
 const MAX_REQUESTS = 14;
+const MAX_SEARCH_THREADS = 24;
 // Search results are read up to this page; a short page means there is no next one.
 const SEARCH_PAGES = 3;
 const SEARCH_PAGE_SIZE = 20;
@@ -200,7 +201,7 @@ export function createMonitor({
         : await local("/plan");
     if (
       !Array.isArray(result.queue) ||
-      result.queue.length > MAX_THREADS ||
+      result.queue.length > (s.search && discoveredIds ? MAX_SEARCH_THREADS : MAX_THREADS) ||
       !Number.isSafeInteger(result.pending_threads) ||
       result.pending_threads < 0
     )
@@ -452,7 +453,7 @@ export function createMonitor({
         s.cycleStartedAt = now();
         s.currentHeadIds = [];
       }
-      if (s.cycleRequests >= MAX_REQUESTS) {
+      if (s.cycleRequests >= (s.search ? SEARCH_PAGES + MAX_SEARCH_THREADS + 1 : MAX_REQUESTS)) {
         await stop("CYCLE_REQUEST_LIMIT");
         return;
       }
@@ -640,9 +641,6 @@ export function createMonitor({
           s.currentHeadIds = result.data
             .filter((post) => !post.pinned)
             .map((post) => post.id);
-          finishCycle(s);
-        } else {
-          await acceptList(s, result);
           if (s.search) {
             const { recoverySearch } = await chrome.storage.local.get("recoverySearch");
             const { dailySearch } = await chrome.storage.local.get("dailySearch");
@@ -657,6 +655,9 @@ export function createMonitor({
               else await chrome.storage.local.set({recoverySearch:{index}});
             }
           }
+          finishCycle(s);
+        } else {
+          await acceptList(s, result);
         }
       } catch (error) {
         if (error.message === "LOCAL_503") {

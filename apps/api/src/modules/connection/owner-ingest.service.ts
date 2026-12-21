@@ -2,7 +2,6 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { Injectable, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 import { config } from '../../shared/config/index.js';
 import { SystemErrorService } from '../../shared/services/system-error.service.js';
-import { LifecycleState } from '../health/lifecycle-state.js';
 import { IntakeStore } from './intake-store.js';
 import { OwnerClient, type OwnerReply } from './owner-client.js';
 import { OwnerRoomClassificationError } from './retained-event.js';
@@ -29,11 +28,8 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
   private readonly stop = new AbortController();
   private running?: Promise<void>;
   private readonly store = new IntakeStore();
-  constructor(
-    private readonly lifecycle: LifecycleState,
-    @Optional() private readonly errors?: SystemErrorService,
-  ) {}
-  async onModuleInit() {
+  constructor(@Optional() private readonly errors?: SystemErrorService) {}
+  onModuleInit() {
     if (!config.KAKAO_EVENTS_ENABLED) {
       return;
     }
@@ -42,35 +38,41 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
       10000,
       config.KAKAO_COLLECTOR_TOKEN_FILE,
     );
-    try {
-      await this.store.acquire('kakao-live-ingest');
-      const status = await owner.status(this.stop.signal);
-      if (!status.state.connected || status.state.stream_error)
-        throw new Error('OWNER_NOT_HEALTHY');
-      const existing = await this.store.cursor();
-      if (!existing) {
-        if (!config.KAKAO_START_CURSOR) throw new Error('EXPLICIT_INITIAL_CURSOR_REQUIRED');
-        if (
-          config.NATIVE_STATE_SNAPSHOT_ID &&
-          (await this.store.archivedCursor(config.NATIVE_STATE_SNAPSHOT_ID)) !==
-            config.KAKAO_START_CURSOR
-        )
-          throw Error('HANDOFF_CURSOR_MISMATCH');
-        const proof = await owner.events(config.KAKAO_START_CURSOR, this.stop.signal);
-        assertHandoffCoverage(proof, status.state.instance_id);
-        await this.store.initialize(status.state.instance_id, config.KAKAO_START_CURSOR);
-      } else if (existing.ownerInstance !== status.state.instance_id)
-        await this.store.adoptOwner(
-          existing,
-          status.state.instance_id,
-          status.state.initial_cursor,
-        );
-      this.running = this.poll(owner);
-    } catch (error) {
-      this.errors?.log('kakao_intake_startup_failed', error);
-      await this.store.close();
-      throw error;
+    this.running = this.supervise(owner);
+  }
+  private async supervise(owner: OwnerClient) {
+    while (!this.stop.signal.aborted) {
+      try {
+        await this.initialize(owner);
+        await this.poll(owner);
+        return;
+      } catch (error) {
+        if (this.stop.signal.aborted) return;
+        this.errors?.log('kakao_intake_startup_failed', error);
+      } finally {
+        await this.store.close();
+      }
+      await pause(30000, undefined, { signal: this.stop.signal }).catch(() => {});
     }
+  }
+  private async initialize(owner: OwnerClient) {
+    await this.store.acquire('kakao-live-ingest');
+    const status = await owner.status(this.stop.signal);
+    if (!status.state.connected || status.state.stream_error) throw new Error('OWNER_NOT_HEALTHY');
+    const existing = await this.store.cursor();
+    if (!existing) {
+      if (!config.KAKAO_START_CURSOR) throw new Error('EXPLICIT_INITIAL_CURSOR_REQUIRED');
+      if (
+        config.NATIVE_STATE_SNAPSHOT_ID &&
+        (await this.store.archivedCursor(config.NATIVE_STATE_SNAPSHOT_ID)) !==
+          config.KAKAO_START_CURSOR
+      )
+        throw Error('HANDOFF_CURSOR_MISMATCH');
+      const proof = await owner.events(config.KAKAO_START_CURSOR, this.stop.signal);
+      assertHandoffCoverage(proof, status.state.instance_id);
+      await this.store.initialize(status.state.instance_id, config.KAKAO_START_CURSOR);
+    } else if (existing.ownerInstance !== status.state.instance_id)
+      await this.store.adoptOwner(existing, status.state.instance_id, status.state.initial_cursor);
   }
   private async poll(owner: OwnerClient) {
     while (!this.stop.signal.aborted) {
@@ -105,17 +107,17 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
           ownerConnected,
           roomId: error instanceof OwnerRoomClassificationError ? error.roomId : undefined,
         });
+        if (reason === 'INTAKE_LEASE_UNAVAILABLE') throw error;
         if (
           [
             'OWNER_INSTANCE_CHANGED',
-            'INTAKE_LEASE_UNAVAILABLE',
             'INTAKE_CHECKPOINT_MISSING',
             'INTAKE_CHECKPOINT_CONFLICT',
             'OWNER_CURSOR_REGRESSION',
             'INVALID_OWNER_CURSOR',
           ].includes(reason)
         ) {
-          this.lifecycle.markDraining();
+          // Fence this consumer while the independent forum API keeps serving.
           return;
         }
         // Retry only a read at the same committed cursor. Never replay a send.
@@ -130,6 +132,5 @@ export class OwnerIngest implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() {
     this.stop.abort();
     await this.running;
-    await this.store.close();
   }
 }
