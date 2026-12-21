@@ -557,8 +557,12 @@ export type HourlyDatum = {
   /** Shown under the date in the tooltip, e.g. that the day had no collection. */
   note?: string;
 };
-/** A shaded stretch of days or hours behind the bars, from `from` to `to` (bar keys). */
-export type ChartBand = { from: string; to: string; label: string; fill: string };
+/**
+ * A shaded stretch of days or hours behind the bars, from `from` to `to` (bar keys). Its colour
+ * comes from CSS on `className` (`.recharts-reference-area-rect`): SVG fill attributes cannot
+ * read CSS variables.
+ */
+export type ChartBand = { from: string; to: string; label: string; className: string };
 /**
  * A week of hours as stacked bars. The bars are too narrow to aim at, so the tooltip follows
  * the pointer and the day boundaries carry the axis labels.
@@ -614,8 +618,8 @@ export function HourlyChart({
             key={`${band.from}-${band.label}`}
             x1={band.from}
             x2={band.to}
-            fill={band.fill}
-            fillOpacity={1}
+            className={band.className}
+            fill="transparent"
             ifOverflow="extendDomain"
             label={{
               value: band.label,

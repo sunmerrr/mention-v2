@@ -46,10 +46,10 @@ const sourceOptions: { value: SourceFilter; label: string }[] = [
 ];
 const sourceNames: Record<HourlySource, string> = { kakao: '카톡', pokergosu: '포커고수' };
 const statusNames = { past: '끝남', ongoing: '진행 중', upcoming: '시작 전', none: '구간 없음' };
-const bandFills: Record<EventPhaseKey, string> = {
-  before: 'var(--event-band-before)',
-  during: 'var(--event-band-during)',
-  after: 'var(--event-band-after)',
+const bandClasses: Record<EventPhaseKey, string> = {
+  before: 'event-band-before',
+  during: 'event-band-during',
+  after: 'event-band-after',
 };
 const pageSize = 15;
 
@@ -269,7 +269,7 @@ function Daily({
             from: phase.from,
             to: phase.to,
             label: eventPhaseNames[phase.key],
-            fill: bandFills[phase.key],
+            className: bandClasses[phase.key],
           },
         ]
       : [],
@@ -284,7 +284,7 @@ function Daily({
     .at(-1);
   if (missingUntil) {
     const last = data.days.filter(({ day }) => day < missingUntil).at(-1)?.day;
-    if (last) bands.push({ from: first, to: last, label: '', fill: 'var(--event-band-missing)' });
+    if (last) bands.push({ from: first, to: last, label: '', className: 'event-band-missing' });
   }
   return (
     <>

@@ -121,3 +121,16 @@
 .event-rules li {
   padding: 2px 0;
 }
+/* Phase bands behind the daily chart (ChartBand.className). */
+.event-band-before .recharts-reference-area-rect {
+  fill: var(--event-band-before);
+}
+.event-band-during .recharts-reference-area-rect {
+  fill: var(--event-band-during);
+}
+.event-band-after .recharts-reference-area-rect {
+  fill: var(--event-band-after);
+}
+.event-band-missing .recharts-reference-area-rect {
+  fill: var(--event-band-missing);
+}
