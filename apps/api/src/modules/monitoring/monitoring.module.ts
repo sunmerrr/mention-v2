@@ -11,6 +11,7 @@ import { CampaignRegistry } from './campaign-registry.js';
 import { CampaignView } from './campaign-view.js';
 import { ContextExport } from './context-export.js';
 import { EpisodeEdits } from './episode-edits.js';
+import { EventOpinions } from './event-opinions.js';
 import { GuideRepository } from './guide.repository.js';
 import { HourlyOpinions } from './hourly-opinions.js';
 import { HourlyWords } from './hourly-words.js';
@@ -52,6 +53,7 @@ import { TimelineTrends } from './timeline-trends.js';
     HourlyOpinions,
     HourlyWords,
     KeywordOpinions,
+    EventOpinions,
   ],
   exports: [
     EvidenceRepository,
@@ -65,6 +67,7 @@ import { TimelineTrends } from './timeline-trends.js';
     HourlyOpinions,
     HourlyWords,
     KeywordOpinions,
+    EventOpinions,
   ],
 })
 export class MonitoringModule {}

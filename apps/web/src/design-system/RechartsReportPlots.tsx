@@ -9,6 +9,7 @@ import {
   LineChart,
   Pie,
   PieChart,
+  ReferenceArea,
   ReferenceLine,
   Sector,
   Tooltip,
@@ -553,13 +554,25 @@ export type HourlyDatum = {
   other: number;
   unreviewed: number;
   total: number;
+  /** Shown under the date in the tooltip, e.g. that the day had no collection. */
+  note?: string;
 };
+/** A shaded stretch of days or hours behind the bars, from `from` to `to` (bar keys). */
+export type ChartBand = { from: string; to: string; label: string; fill: string };
 /**
  * A week of hours as stacked bars. The bars are too narrow to aim at, so the tooltip follows
  * the pointer and the day boundaries carry the axis labels.
  */
 /** Stacked stances per hour (`YYYY-MM-DDTHH`) or, with `daily`, per day (`YYYY-MM-DD`). */
-export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; daily?: boolean }) {
+export function HourlyChart({
+  data,
+  daily = false,
+  bands = [],
+}: {
+  data: HourlyDatum[];
+  daily?: boolean;
+  bands?: ChartBand[];
+}) {
   const { ref, width, ready } = useChartSize(320);
   const chartId = useId();
   const dayStarts = daily
@@ -596,6 +609,22 @@ export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; dail
           domain={[0, (max: number) => Math.max(4, max)]}
           tickFormatter={(value: number) => chartNumber.format(value)}
         />
+        {bands.map((band) => (
+          <ReferenceArea
+            key={`${band.from}-${band.label}`}
+            x1={band.from}
+            x2={band.to}
+            fill={band.fill}
+            fillOpacity={1}
+            ifOverflow="extendDomain"
+            label={{
+              value: band.label,
+              position: 'insideTopLeft',
+              fill: 'var(--mention-text-secondary)',
+              fontSize: 11,
+            }}
+          />
+        ))}
         {dayStarts?.map((hour) => (
           <ReferenceLine key={hour} x={hour} stroke={gridColor} />
         ))}
@@ -608,6 +637,7 @@ export function HourlyChart({ data, daily = false }: { data: HourlyDatum[]; dail
             return (
               <div className="ds-chart-tooltip">
                 <strong>{datum.label}</strong>
+                {datum.note && <span>{datum.note}</span>}
                 {datum.total ? (
                   weeklyStack
                     .filter(({ key }) => datum[key])

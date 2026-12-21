@@ -1,0 +1,123 @@
+/* Event phases page (pages/Events.tsx). Kept apart from style.css on purpose. */
+:root {
+  --event-band-before: color-mix(in srgb, var(--mention-chart-kakao) 9%, transparent);
+  --event-band-during: color-mix(in srgb, var(--mention-chart-mixed) 16%, transparent);
+  --event-band-after: color-mix(in srgb, var(--mention-chart-pokergosu) 10%, transparent);
+  --event-band-missing: color-mix(in srgb, var(--mention-chart-excluded) 28%, transparent);
+}
+.event-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mention-space-3);
+  margin-top: var(--mention-space-3);
+  margin-bottom: var(--mention-space-3);
+}
+@media (max-width: 900px) {
+  .event-phases {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.event-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--mention-space-3) var(--mention-space-4);
+  border: 1px solid var(--mention-border-subtle);
+  border-radius: var(--mention-radius-surface);
+  border-top-width: 4px;
+}
+.event-phase[data-phase="before"] {
+  border-top-color: var(--mention-chart-kakao);
+  background: var(--event-band-before);
+}
+.event-phase[data-phase="during"] {
+  border-top-color: var(--mention-chart-mixed);
+  background: var(--event-band-during);
+}
+.event-phase[data-phase="after"] {
+  border-top-color: var(--mention-chart-pokergosu);
+  background: var(--event-band-after);
+}
+.event-stances {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.event-stances li {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  border-radius: var(--mention-radius-control);
+  background: var(--mention-bg-surface);
+  font-size: 12px;
+}
+.event-stances li strong {
+  font-size: 18px;
+}
+.event-stances li[data-tone="negative"] strong {
+  color: var(--mention-chart-negative-text);
+}
+.event-stances li[data-tone="positive"] strong {
+  color: var(--mention-chart-positive-text);
+}
+.event-stances li[data-tone="mixed"] strong {
+  color: var(--mention-chart-mixed-text);
+}
+.event-share {
+  color: var(--mention-text-secondary);
+}
+.event-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--mention-border-subtle);
+}
+.event-legend [data-phase]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.event-legend [data-phase="before"]::before {
+  background: var(--event-band-before);
+  outline: 1px solid var(--mention-chart-kakao);
+}
+.event-legend [data-phase="during"]::before {
+  background: var(--event-band-during);
+  outline: 1px solid var(--mention-chart-mixed);
+}
+.event-legend [data-phase="after"]::before {
+  background: var(--event-band-after);
+  outline: 1px solid var(--mention-chart-pokergosu);
+}
+.event-legend [data-phase="missing"]::before {
+  background: var(--event-band-missing);
+}
+.event-table-scroll {
+  overflow-x: auto;
+}
+.event-records,
+.event-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.event-records li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mention-border-subtle);
+}
+.event-rules li {
+  padding: 2px 0;
+}

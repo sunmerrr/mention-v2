@@ -1,7 +1,10 @@
-import { type HourlySource, hourlyLabels } from '@app/shared/monitoring/contracts/hourly';
+import {
+  type HourlyLabel,
+  type HourlySource,
+  hourlyLabels,
+} from '@app/shared/monitoring/contracts/hourly';
 import type {
   KeywordOpinionPerson,
-  KeywordOpinionRecord,
   KeywordOpinionsPayload,
   RelatedKeyword,
 } from '@app/shared/monitoring/contracts/keyword-opinions';
@@ -17,14 +20,9 @@ import {
 } from '../../db/schema.js';
 import { EvidenceRepository } from '../evidence/evidence.repository.js';
 import { KeywordSettingsRepository } from '../settings/keyword-settings.repository.js';
+import { type OpinionRow, readOpinionRows } from './opinion-rows.js';
 
-type Row = Omit<KeywordOpinionRecord, 'words'> & {
-  target: string;
-  /** Every word the conversation or post matched, of any keyword. */
-  words: string[] | null;
-  /** Whether the search words appear in the conversation's messages or the post's text. */
-  hit: boolean;
-} & Record<string, unknown>;
+type Row = OpinionRow;
 const stances = new Set(['positive', 'negative', 'mixed']);
 
 /**
@@ -49,47 +47,8 @@ export class KeywordOpinions {
     const { from, to } = input;
     const sub = input.sub?.trim() ?? '';
     const q = input.q?.trim().toLowerCase() ?? '';
-    const labels = sql.join(
-      hourlyLabels.map((label) => sql`${label}`),
-      sql`,`,
-    );
-    const [{ rows }, { policy }] = await Promise.all([
-      this.evidence.db.execute<Row>(
-        sql`
-      select 'kakao' as source, c.source_id as id, k.target as target, k.label as label,
-        to_char(k.occurred_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day,
-        (extract(epoch from k.occurred_at) * 1000)::float8 as at,
-        k.body->>'aspect' as aspect, k.body->>'strength' as strength, k.body->>'summary' as summary,
-        array(select jsonb_object_keys(coalesce(c.detail->'conversation'->'keywords', '{}'::jsonb)))
-          as words,
-        ${q} = '' or exists (
-          select 1 from jsonb_array_elements(coalesce(c.detail->'messages', '[]'::jsonb)) m
-          where position(${q} in lower(m->>'text')) > 0
-        ) as hit
-      from ${evidenceClassifications} k
-      join ${evidenceConversations} c on c.pk = k.conversation_pk and c.active
-      where k.occurred_at >= (${from}::date::timestamp at time zone 'Asia/Seoul')
-        and k.occurred_at < ((${to}::date + 1)::timestamp at time zone 'Asia/Seoul')
-        and k.label in (${labels})
-      union all
-      select 'pokergosu' as source, p.source_id as id, e->>'target' as target,
-        e->>'label' as label, to_char(p.published, 'YYYY-MM-DD') as day,
-        (extract(epoch from p.published at time zone 'Asia/Seoul') * 1000)::float8 as at,
-        e->>'aspect' as aspect, e->>'strength' as strength, e->>'summary' as summary,
-        array(select jsonb_array_elements_text(p.keywords)) as words,
-        ${q} = '' or position(${q} in lower(p.search_text)) > 0 as hit
-      from (
-        -- Pokergosu prints Korean wall-clock time.
-        select f.source_id, f.evaluations, f.keywords, f.search_text,
-          replace(f.detail->'post'->>'publishedAt', '.', '-')::timestamp as published
-        from ${forumPosts} f
-        where f.evaluations is not null
-          and f.detail->'post'->>'publishedAt' ~ '^\\d{4}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2}:\\d{2}$'
-      ) p, jsonb_array_elements(p.evaluations) e
-      where p.published >= ${from}::date::timestamp
-        and p.published < (${to}::date + 1)::timestamp
-        and e->>'label' in (${labels})`,
-      ),
+    const [rows, { policy }] = await Promise.all([
+      readOpinionRows(this.evidence.db, { from, to, labels: hourlyLabels, q }),
       this.settings.policy(),
     ]);
     const totals = new Map<string, number>();
@@ -142,7 +101,7 @@ export class KeywordOpinions {
           id: row.id,
           day: row.day,
           at: Number(row.at),
-          label: row.label,
+          label: row.label as HourlyLabel,
           aspect: row.aspect ?? null,
           strength: row.strength ?? null,
           summary: stances.has(row.label) ? (row.summary ?? null) : null,

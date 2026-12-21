@@ -17,6 +17,7 @@ const pages = new Set([
   '/trending',
   '/live',
   '/keyword-opinions',
+  '/events',
   '/pokergosu',
   '/posts',
   '/conversations',

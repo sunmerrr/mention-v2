@@ -167,22 +167,25 @@ const HourlyChart = lazy(() =>
   })),
 );
 
-export type { HourlyDatum } from './RechartsReportPlots';
+export type { ChartBand, HourlyDatum } from './RechartsReportPlots';
 /** Hourly or daily stacked stance bars; loads the chart library on first use. */
 export function HourlyPlot({
   label,
   data,
   daily,
+  bands,
 }: {
   label: string;
   data: import('./RechartsReportPlots').HourlyDatum[];
   /** Bars are days (`YYYY-MM-DD`) instead of hours. */
   daily?: boolean;
+  /** Shaded stretches behind the bars, such as the phases of an event. */
+  bands?: import('./RechartsReportPlots').ChartBand[];
 }) {
   return (
     <figure className="ds-analysis-chart" aria-label={label}>
       <Suspense fallback={null}>
-        <HourlyChart data={data} daily={daily} />
+        <HourlyChart data={data} daily={daily} bands={bands} />
       </Suspense>
     </figure>
   );

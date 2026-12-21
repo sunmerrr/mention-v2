@@ -3,12 +3,13 @@ import {
   type WorkspaceAction,
   workspaceActions,
 } from '@app/shared/monitoring/application/workspace';
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../shared/errors/app-error.js';
 import { CorrectionDto } from './dto/correction.dto.js';
 import { MonitoringListDto, MonitoringScopeDto } from './dto/monitoring-query.dto.js';
+import { EventOpinions } from './event-opinions.js';
 import { HourlyOpinions } from './hourly-opinions.js';
 import { HourlyWords } from './hourly-words.js';
 import { KeywordOpinions } from './keyword-opinions.js';
@@ -22,7 +23,24 @@ export class MonitoringController {
     private readonly hourly: HourlyOpinions,
     private readonly hourlyWords: HourlyWords,
     private readonly keywords: KeywordOpinions,
+    private readonly events: EventOpinions,
   ) {}
+  @Get('events') eventList() {
+    return this.events.list();
+  }
+  @Get('events/:series/:occurrence') eventOpinions(
+    @Param('series') series: string,
+    @Param('occurrence') occurrence: string,
+  ) {
+    const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/u);
+    const input = z.object({ series: id, occurrence: id }).safeParse({ series, occurrence });
+    if (!input.success) throw new AppError('NOT_FOUND', '없는 이벤트입니다.', 404);
+    return this.events.read(input.data.series, input.data.occurrence);
+  }
+  @Put('events') saveEvents(@Body() input: unknown, @Req() request: FastifyRequest) {
+    mutationScope(request);
+    return this.events.save(input);
+  }
   @Get('hourly') hourlyOpinions() {
     return this.hourly.read();
   }
