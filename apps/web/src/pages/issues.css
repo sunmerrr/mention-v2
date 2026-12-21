@@ -152,22 +152,46 @@
 .issue-scope {
   margin-top: var(--mention-space-2);
 }
-.issue-fairness {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--mention-space-3);
-  margin-bottom: var(--mention-space-3);
-}
-.issue-fairness-item {
-  padding: var(--mention-space-3) var(--mention-space-4);
-  border: 1px solid var(--mention-border-subtle);
-  border-left: 4px solid var(--mention-chart-negative-text);
-  border-radius: var(--mention-radius-surface);
-}
-.issue-fairness-item strong {
-  color: var(--mention-chart-negative-text);
-}
 tr[data-aspect="fairness"] th {
   color: var(--mention-chart-negative-text);
   font-weight: 700;
+}
+/* Rule-made briefing at the top: a few short lines, the whole of it on a phone's first screen. */
+.issue-briefing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--mention-space-3) var(--mention-space-4);
+  border: 1px solid var(--mention-border-subtle);
+  border-left: 4px solid var(--mention-chart-mixed);
+  border-radius: var(--mention-radius-surface);
+  background: var(--mention-bg-surface);
+}
+.issue-briefing ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.1em;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.issue-briefing li {
+  overflow-wrap: anywhere;
+}
+.issue-caveat {
+  margin-left: 2px;
+  color: var(--mention-chart-mixed-text);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: help;
+}
+@media (max-width: 520px) {
+  .issue-briefing {
+    padding: var(--mention-space-2) var(--mention-space-3);
+  }
+  .issue-briefing ul {
+    font-size: 13px;
+    line-height: 1.45;
+  }
 }

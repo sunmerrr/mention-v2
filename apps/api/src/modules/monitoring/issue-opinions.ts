@@ -395,6 +395,9 @@ export class IssueOpinions {
       bucket.records.push(record);
     }
 
+    // A summary that names a sub-keyword is about the issue itself, not only said near it.
+    const mentions = (record: EventRecord) =>
+      record.matched.some((word) => record.summary?.includes(word));
     for (const summary of summaries) {
       const bucket = buckets.get(summary.key);
       if (!bucket) continue;
@@ -433,6 +436,7 @@ export class IssueOpinions {
         .sort(
           (a, b) =>
             (labelOrder[a.label] ?? 7) - (labelOrder[b.label] ?? 7) ||
+            Number(mentions(b)) - Number(mentions(a)) ||
             Number(b.strength === 'strong') - Number(a.strength === 'strong') ||
             Number(b.aspect === 'fairness') - Number(a.aspect === 'fairness') ||
             b.at - a.at ||
@@ -603,7 +607,7 @@ function periodRules(definitions: IssueDefinitions, issue: PeriodIssue) {
       ? '비교 기간: 이슈 기간 바로 앞, 지금까지 지난 이슈 기간과 같은 날 수입니다(열린 기간이면 매일 함께 늘어납니다).'
       : '비교 기간: 두지 않음.',
     '부정 중 공정성: 부정 판정 가운데 주제가 공정성·확률인 비율입니다. 강한 부정은 판정 강도가 뚜렷한 의견(strong)인 것입니다.',
-    '근거 목록: 부정·혼합·긍정·중립·보류·미분류 다음에 판단 제외까지 보여 줍니다. 판단 제외는 어떤 숫자에도 의견으로 세지 않습니다.',
+    '근거 목록: 부정·혼합·긍정·중립·보류·미분류 다음에 판단 제외까지 보여 줍니다. 같은 판정 안에서는 요지에 하위 키워드가 들어간 기록, 뚜렷한 의견, 공정성 순입니다. 판단 제외는 어떤 숫자에도 의견으로 세지 않습니다.',
     ...commonRules(definitions, issue.targets),
   ];
 }
