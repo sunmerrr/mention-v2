@@ -703,6 +703,17 @@ export const briefingRevisions = pgTable(
   (t) => [uniqueIndex('uniq_monitoring_briefing_revision').on(t.day, t.revision)],
 );
 
+/** Confirmed outbound briefs, independent of rebuildable dashboard generations. */
+export const sentBriefings = pgTable('monitoring_sent_briefings', {
+  deliveryId: text('delivery_id').primaryKey(),
+  day: date('day', { mode: 'string' }).notNull(),
+  format: text('format').notNull(),
+  messageId: text('message_id').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  sentContent: text('sent_content').notNull(),
+  report: jsonb('report').$type<Record<string, unknown>>(),
+});
+
 export const monitoringCampaigns = pgTable(
   'monitoring_campaigns',
   {

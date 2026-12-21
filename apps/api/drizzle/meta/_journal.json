@@ -225,6 +225,13 @@
       "when": 1795146091904,
       "tag": "0031_open_doomsday",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797820924325,
+      "tag": "0032_sent_briefing_retention",
+      "breakpoints": true
     }
   ]
 }
