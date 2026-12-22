@@ -22,7 +22,7 @@ import {
   type OpinionAspect,
   opinionAspectNames,
 } from '@app/shared/monitoring/domain/opinion-aspect';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 
 /**
  * The issues page's charts, drawn as plain SVG so every mark can take focus and show its exact
@@ -459,7 +459,11 @@ export function fairnessSeries(
   });
 }
 
-/** Daily mean negative and positive per window, one small panel per target. */
+/**
+ * Window comparison as a grid: one row per target, one column per window (전/중/후). Each cell
+ * holds two short bars on one shared scale — daily mean negative and positive — with the numbers
+ * written beside them, so a reader compares down a column or across a row without hunting for dots.
+ */
 export function SlopeChart({
   data,
   filter,
@@ -467,153 +471,102 @@ export function SlopeChart({
   data: IssueOpinionsPayload;
   filter: IssueSourceFilter;
 }) {
-  const { ref, width } = useWidth();
-  const { bind, view } = useTip();
   const phases = data.phases;
-  const many = data.issue.targets.length;
-  const columns = Math.min(many, width >= 1000 ? 3 : width >= 520 ? 2 : 1);
-  const panel = (width - 12 * (columns - 1)) / columns;
-  const height = columns === 1 ? 130 : 170,
-    top = 28,
-    bottom = 30,
-    side = 46;
-  const series = data.issue.targets.map((target) => ({
-    target,
-    points: phases.map((phase) => {
-      const own = phase.targets.find(({ name }) => name === target);
-      const tally = filter ? own?.bySource[filter] : own?.all;
-      const days = dataDays(data, phase.key, filter);
-      return begun(phase) && tally && days
-        ? {
-            phase,
-            negative: tally.counts.negative / days,
-            positive: tally.counts.positive / days,
-            opinions: tally.opinions,
-            days,
-          }
-        : { phase, negative: null, positive: null, opinions: 0, days };
-    }),
-  }));
-  // A target with no opinion shows as 0 (quiet), one under one a day as 적음, never as missing.
-  const quiet = (points: { opinions: number; days: number; negative: number | null }[]) => {
-    const last = points.filter((p) => p.negative !== null).at(-1);
-    if (!last) return '';
-    return last.opinions === 0 ? ' · 0건' : last.opinions < last.days ? ' · 적음' : '';
-  };
+  const rows = data.issue.targets
+    .map((target) => ({
+      target,
+      cells: phases.map((phase) => {
+        const own = phase.targets.find(({ name }) => name === target);
+        const tally = filter ? own?.bySource[filter] : own?.all;
+        const days = dataDays(data, phase.key, filter);
+        if (!begun(phase) || !days)
+          return { phase, days, opinions: 0, negative: null, positive: null, rate: null };
+        const opinions = tally?.opinions ?? 0;
+        const negative = tally?.counts.negative ?? 0;
+        const positive = tally?.counts.positive ?? 0;
+        return {
+          phase,
+          days,
+          opinions,
+          negative: negative / days,
+          positive: positive / days,
+          rate: opinions ? negative / opinions : null,
+        };
+      }),
+    }))
+    .sort(
+      (a, b) =>
+        b.cells.reduce((s, c) => s + c.opinions, 0) - a.cells.reduce((s, c) => s + c.opinions, 0),
+    );
   const max = Math.max(
     0.1,
-    ...series.flatMap(({ points }) => points.flatMap((p) => [p.negative ?? 0, p.positive ?? 0])),
+    ...rows.flatMap(({ cells }) => cells.flatMap((c) => [c.negative ?? 0, c.positive ?? 0])),
   );
-  const px = (index: number) =>
-    side +
-    (phases.length > 1
-      ? (index * (panel - side * 2)) / (phases.length - 1)
-      : (panel - side * 2) / 2);
-  const py = (value: number) => top + (height - top - bottom) * (1 - value / max);
+  const width = (value: number) => `${Math.max(value > 0 ? 2 : 0, (value / max) * 100)}%`;
   return (
-    <div ref={ref} className="issue-chart-wrap">
-      <div className="issue-slopes">
-        {series.map(({ target, points }) => {
-          const path = (key: 'negative' | 'positive') =>
-            points
-              .map((p, index) => (p[key] === null ? null : `${px(index)},${py(p[key] as number)}`))
-              .filter(Boolean)
-              .map((point, index) => `${index ? 'L' : 'M'}${point}`)
-              .join('');
-          return (
-            <Frame key={target}>
-              <svg
-                width={panel}
-                height={height}
-                aria-label={`${target} 구간별 하루 평균 부정·긍정`}
-              >
-                <text className="issue-panel-title" x={4} y={14}>
-                  {target}
-                  {quiet(points)}
-                </text>
-                {points.map((p, index) => (
-                  <g key={p.phase.key}>
-                    <line
-                      className="issue-grid"
-                      x1={px(index)}
-                      x2={px(index)}
-                      y1={top}
-                      y2={height - bottom}
-                    />
-                    <text
-                      className="issue-band-label"
-                      data-tone={tone[p.phase.key]}
-                      x={px(index)}
-                      y={height - bottom + 16}
-                      textAnchor="middle"
-                    >
-                      {windowName(p.phase.key)}
-                    </text>
-                    {p.negative === null && (
-                      <text className="issue-tick" x={px(index)} y={top + 30} textAnchor="middle">
-                        {p.phase.status === 'upcoming' && p.phase.rule?.from
-                          ? `${monthDay(p.phase.rule.from)}~`
-                          : '없음'}
-                      </text>
-                    )}
-                  </g>
-                ))}
-                <path className="issue-line issue-line-negative" d={path('negative')} />
-                <path className="issue-line issue-line-positive" d={path('positive')} />
-                {points.map((p, index) =>
-                  p.negative === null || p.positive === null ? null : (
-                    <g
-                      key={p.phase.key}
-                      {...bind(
-                        Math.min(px(index), panel - 170),
-                        0,
-                        `${target} · ${windowName(p.phase.key)}`,
-                        [
-                          ['하루 평균 부정', `${formatDecimal(p.negative)}건`],
-                          ['하루 평균 긍정', `${formatDecimal(p.positive)}건`],
-                          ['데이터 있는 날', `${p.days}일`],
-                        ],
-                      )}
-                      className="issue-mark"
-                    >
-                      <circle cx={px(index)} cy={py(p.negative)} r={12} fill="transparent" />
-                      <circle
-                        className="issue-dot issue-dot-negative"
-                        cx={px(index)}
-                        cy={py(p.negative)}
-                        r={4}
-                      />
-                      <circle
-                        className="issue-dot issue-dot-positive"
-                        cx={px(index)}
-                        cy={py(p.positive)}
-                        r={4}
-                      />
-                      <text className="issue-value" x={px(index) + 8} y={py(p.negative) + 4}>
-                        {formatDecimal(p.negative)}
-                      </text>
-                      <text
-                        className="issue-value issue-value-soft"
-                        x={px(index) + 8}
-                        y={py(p.positive) + 4}
-                      >
-                        {formatDecimal(p.positive)}
-                      </text>
-                    </g>
-                  ),
-                )}
-              </svg>
-            </Frame>
-          );
-        })}
+    <div
+      className="issue-compare"
+      style={{ '--issue-compare-cols': phases.length } as CSSProperties}
+    >
+      <div className="issue-compare-head" />
+      {phases.map((phase) => (
+        <div key={phase.key} className="issue-compare-head" data-tone={tone[phase.key]}>
+          {windowName(phase.key)}
+          {phase.rule?.from && (
+            <span className="issue-compare-range">
+              {monthDay(phase.rule.from)}~{phase.rule.to ? monthDay(phase.rule.to) : ''}
+            </span>
+          )}
+        </div>
+      ))}
+      {rows.map(({ target, cells }) => (
+        <Fragment key={target}>
+          <div className="issue-compare-target">{target}</div>
+          {cells.map((cell) => (
+            <div
+              key={cell.phase.key}
+              className="issue-compare-cell"
+              data-tone={tone[cell.phase.key]}
+              data-empty={cell.negative === null || cell.opinions === 0 || undefined}
+              title={
+                cell.negative === null
+                  ? undefined
+                  : `${target} · ${windowName(cell.phase.key)}\n의견 ${formatCount(cell.opinions)}건 · 데이터 있는 날 ${cell.days}일\n하루 평균 부정 ${formatDecimal(cell.negative)}건 · 긍정 ${formatDecimal(cell.positive ?? 0)}건`
+              }
+            >
+              {cell.negative === null ? (
+                <span className="issue-compare-empty">
+                  {cell.phase.status === 'upcoming' && cell.phase.rule?.from
+                    ? `${monthDay(cell.phase.rule.from)}부터`
+                    : '데이터 없음'}
+                </span>
+              ) : cell.opinions === 0 ? (
+                <span className="issue-compare-empty">의견 0건</span>
+              ) : (
+                <>
+                  <div className="issue-compare-bar" data-key="negative">
+                    <span style={{ width: width(cell.negative) }} />
+                    <b>{formatDecimal(cell.negative)}</b>
+                  </div>
+                  <div className="issue-compare-bar" data-key="positive">
+                    <span style={{ width: width(cell.positive ?? 0) }} />
+                    <b>{formatDecimal(cell.positive ?? 0)}</b>
+                  </div>
+                  <div className="issue-compare-meta">
+                    의견 {formatCount(cell.opinions)}
+                    {cell.rate !== null && ` · 부정 ${formatPercent(cell.rate)}`}
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </Fragment>
+      ))}
+      <div className="issue-compare-legend">
+        <span data-key="negative">하루 평균 부정</span>
+        <span data-key="positive">하루 평균 긍정</span>
+        <span>막대 길이는 모든 칸이 같은 기준</span>
       </div>
-      {view}
-      <Legend
-        items={[
-          { key: 'negative', label: '하루 평균 부정(실선)', line: 'solid' },
-          { key: 'positive', label: '하루 평균 긍정(점선)', line: 'dashed' },
-        ]}
-      />
     </div>
   );
 }
