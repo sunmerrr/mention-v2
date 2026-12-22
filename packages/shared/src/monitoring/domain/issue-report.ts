@@ -362,17 +362,30 @@ export function targetLines(payload: IssueOpinionsPayload, filter: IssueSourceFi
   const main = payload.phases.filter(begun).at(-1);
   if (!main) return [];
   const days = dataDays(payload, main.key, filter);
-  return payload.issue.targets.map((name): BriefingLine => {
-    const tally = tallyOf(main, name, filter);
-    const opinions = tally?.opinions ?? 0;
-    const negative = tally?.counts.negative ?? 0;
-    const note = opinions === 0 ? ' · 0건(조용함)' : opinions < days ? ' · 적음' : '';
-    return {
-      key: `target:${name}`,
+  const rows = payload.issue.targets
+    .map((name) => {
+      const tally = tallyOf(main, name, filter);
+      return { name, opinions: tally?.opinions ?? 0, negative: tally?.counts.negative ?? 0 };
+    })
+    .sort((a, b) => b.opinions - a.opinions);
+  // A target with fewer opinions than days says little on its own; list those together.
+  const few = rows.filter(({ opinions }) => !days || opinions < days);
+  const lines = rows
+    .filter((row) => !few.includes(row))
+    .map(
+      ({ name, opinions, negative }): BriefingLine => ({
+        key: `target:${name}`,
+        phase: main.key,
+        text: `${name}: 의견 ${formatCount(opinions)}건 · 부정 ${formatPercent(negative / opinions)} (하루 ${formatDecimal(negative / days)}건)`,
+      }),
+    );
+  if (few.length > 0)
+    lines.push({
+      key: 'target:few',
       phase: main.key,
-      text: `${name}: 의견 ${formatCount(opinions)}건, 하루 평균 부정 ${days ? formatDecimal(negative / days) : '-'}건, 부정 비율 ${opinions ? formatPercent(negative / opinions) : '-'}${note}`,
-    };
-  });
+      text: `의견이 적은 대상: ${few.map(({ name, opinions }) => `${name} ${formatCount(opinions)}건`).join(' · ')}`,
+    });
+  return lines;
 }
 
 export function issueBriefing(

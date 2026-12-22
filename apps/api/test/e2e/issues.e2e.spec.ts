@@ -537,7 +537,7 @@ describe('issue opinions on PostgreSQL', () => {
     expect(period?.targets.find(({ name }) => name === 'APL')?.all.total).toBeGreaterThan(0);
     const lines = issueBriefing(read, '', '').lines.map(({ text }) => text);
     expect(
-      lines.some((line) => line.startsWith('SENT: 의견 0건') && line.includes('0건(조용함)')),
+      lines.some((line) => line.startsWith('의견이 적은 대상:') && line.includes('SENT 0건')),
     ).toBe(true);
     expect(read.rules.some((rule) => rule.includes('모든 키워드 그룹'))).toBe(true);
   });
