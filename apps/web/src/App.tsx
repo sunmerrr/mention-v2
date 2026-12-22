@@ -79,7 +79,7 @@ const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string
       ['/kakao', '카톡 여론'],
       ['/pokergosu', '포커고수 여론'],
       ['/live', '실시간 여론'],
-      ['/keyword-opinions', '키워드 여론'],
+      // 키워드 여론 (/keyword-opinions) is hidden from the menu as the user asked; the page still opens.
       ['/issues', '이슈'],
       ['/trends', '동향 분석'],
       // 화제 브리핑 (/trending) is hidden from the menu as the user asked; the page itself still opens.
