@@ -82,7 +82,7 @@ const navGroups: { label: string; Icon: typeof BarChart3; links: [string, string
       ['/keyword-opinions', '키워드 여론'],
       ['/issues', '이슈'],
       ['/trends', '동향 분석'],
-      ['/trending', '화제 브리핑'],
+      // 화제 브리핑 (/trending) is hidden from the menu as the user asked; the page itself still opens.
       // 일일 브리핑 (/briefing) is hidden from the menu for now; the page itself still opens.
     ],
   },
