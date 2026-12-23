@@ -178,6 +178,11 @@ export function forumEvaluations(
         room: '포커고수 자유게시판',
         at: Number.isFinite(at) ? at : detail.post.checkedAt,
         history: old?.history ?? [],
+        // The detail of the kept label travels with it: a rebuilt post is not a new judgement.
+        ...(old?.aspect ? { aspect: old.aspect } : {}),
+        ...(old?.strength ? { strength: old.strength } : {}),
+        ...(old?.reason ? { reason: old.reason } : {}),
+        ...(old?.evidence ? { evidence: old.evidence } : {}),
       };
       return { signature, evaluation: value };
     });
