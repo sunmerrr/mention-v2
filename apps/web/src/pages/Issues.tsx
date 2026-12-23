@@ -16,6 +16,7 @@ import {
   formatCount,
   formatDecimal,
   formatPercent,
+  type IssueFocus,
   type IssueSourceFilter,
   issueBriefing,
   issueTableRows,
@@ -25,7 +26,6 @@ import {
   sourceLabel,
   sourceOf,
   sourceOptions,
-  type TargetBars,
   windowName,
 } from '@app/shared/monitoring/domain/issue-report';
 import {
@@ -98,55 +98,120 @@ function Caveat({ notes }: { notes: string[] }) {
   );
 }
 
-/**
- * The every-target briefing as one bar per target: the bar is the opinions of the latest window,
- * split into negative, positive and the rest, and every number sits beside its bar.
- */
-function TargetBarChart({ bars }: { bars: TargetBars }) {
-  const max = Math.max(1, ...bars.rows.map(({ opinions }) => opinions));
-  const share = (value: number) => `${(value / max) * 100}%`;
+/** A negative bar: the clear part solid, the passing part pale; the legend says which is which. */
+function NegativeBar({
+  negative,
+  strong,
+  max,
+}: {
+  negative: number;
+  strong: number | null;
+  max: number;
+}) {
+  const clear = strong ?? 0;
   return (
-    <figure className="issue-tbars" aria-label="대상별 의견과 부정">
-      <figcaption>
-        <PhaseMark phase={bars.phase} /> 대상별 의견 ({number(bars.days)}일)
-        <span className="issue-tbars-legend">
-          <i data-key="negative" /> 부정 <i data-key="positive" /> 긍정 <i data-key="rest" /> 그 밖
-        </span>
-      </figcaption>
-      {bars.rows.map((row) => {
-        const rest = Math.max(0, row.opinions - row.negative - row.positive);
-        return (
-          <div className="issue-tbars-row" key={row.name}>
-            <span className="issue-tbars-name">{row.name}</span>
-            <span className="issue-tbars-track">
-              <span className="issue-tbars-bar" style={{ width: share(row.opinions) }}>
-                <i data-key="negative" style={{ flexGrow: row.negative }} />
-                <i data-key="positive" style={{ flexGrow: row.positive }} />
-                <i data-key="rest" style={{ flexGrow: rest }} />
-              </span>
+    <span className="issue-focus-track">
+      <span className="issue-focus-bar" style={{ width: `${(negative / max) * 100}%` }}>
+        {strong !== null && <i data-key="strong" style={{ flexGrow: clear }} />}
+        <i data-key={strong === null ? 'any' : 'light'} style={{ flexGrow: negative - clear }} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The briefing's picture: for each target with enough negatives, why (its negative aspects, every
+ * bar labelled with its count), where it spread and the strongest evidence. The table below keeps
+ * the plain counts, so this does not repeat them.
+ */
+function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSource[] }) {
+  const max = Math.max(
+    1,
+    ...focus.rows.flatMap(({ aspects }) => aspects.map(({ negative }) => negative)),
+  );
+  const strengths = focus.rows.some(({ aspects }) => aspects.some(({ strong }) => strong !== null));
+  return (
+    <figure className="issue-focus" aria-label="대상별 부정 이유">
+      {focus.headline && <p className="issue-focus-headline">{focus.headline}</p>}
+      {focus.rows.length > 0 && (
+        <figcaption>
+          <PhaseMark phase={focus.phase} /> 대상별 부정 이유 ({number(focus.days)}일)
+          {strengths && (
+            <span className="issue-focus-legend">
+              <i data-key="strong" /> 뚜렷한 부정 <i data-key="light" /> 가벼운 부정
             </span>
-            <span className="issue-tbars-value">
-              <span>
-                <b>{number(row.opinions)}건</b> · 부정 {number(row.negative)}건 (
-                {percent(row.negative / row.opinions)})
-              </span>
-              <small>
-                하루 부정 {decimal(row.negativePerDay)}
-                {bars.previous && row.previousPerDay !== null && (
-                  <>
-                    {' '}
-                    ← {windowName(bars.previous)} {decimal(row.previousPerDay)}
-                  </>
-                )}
-              </small>
+          )}
+        </figcaption>
+      )}
+      {focus.rows.map((row) => (
+        <div className="issue-focus-target" key={row.name}>
+          <p className="issue-focus-head">
+            <b>{row.name}</b>
+            <span>
+              부정 <b>{number(row.negative)}건</b> · 의견 {number(row.opinions)}건 중{' '}
+              {percent(row.negative / row.opinions)} · 하루 {decimal(row.negativePerDay)}
+              {focus.previous && row.previousPerDay !== null && (
+                <>
+                  {' '}
+                  ← {windowName(focus.previous)} {decimal(row.previousPerDay)}
+                </>
+              )}
             </span>
-          </div>
-        );
-      })}
-      {bars.few.length > 0 && (
-        <p className="issue-tbars-few">
+          </p>
+          {row.aspects.map((aspect) => (
+            <div className="issue-focus-aspect" key={aspect.aspect ?? 'none'}>
+              <span>{aspect.name}</span>
+              <NegativeBar negative={aspect.negative} strong={aspect.strong} max={max} />
+              <span className="issue-focus-value">
+                {number(aspect.negative)}건
+                {aspect.strong !== null && <small> (뚜렷 {number(aspect.strong)})</small>}
+              </span>
+            </div>
+          ))}
+          {row.restAspects.length > 0 && (
+            <p className="issue-focus-note">
+              그 밖:{' '}
+              {row.restAspects
+                .map(({ name, negative }) => `${name} ${number(negative)}`)
+                .join(' · ')}
+            </p>
+          )}
+          {row.spread.length > 0 && (
+            <p className="issue-focus-note">
+              부정이 나온 곳:{' '}
+              {row.spread
+                .map(({ short, places, records }) =>
+                  places > 1
+                    ? `${short} ${number(places)}곳 ${number(records)}건`
+                    : `${short} ${number(records)}건`,
+                )
+                .join(' · ')}
+            </p>
+          )}
+          {row.evidence && (
+            <p className="issue-focus-note">
+              대표 근거:{' '}
+              <Link to={detailHref(sources, row.evidence.record)}>"{row.evidence.quote}"</Link>{' '}
+              {row.evidence.tail}
+            </p>
+          )}
+        </div>
+      ))}
+      {focus.calm.length > 0 && (
+        <p className="issue-focus-note">
+          부정이 적은 대상:{' '}
+          {focus.calm
+            .map(
+              ({ name, opinions, negative, positive }) =>
+                `${name} 의견 ${number(opinions)}건 (부정 ${number(negative)} · 긍정 ${number(positive)})`,
+            )
+            .join(' · ')}
+        </p>
+      )}
+      {focus.few.length > 0 && (
+        <p className="issue-focus-note">
           의견이 적은 대상:{' '}
-          {bars.few.map(({ name, opinions }) => `${name} ${number(opinions)}건`).join(' · ')}
+          {focus.few.map(({ name, opinions }) => `${name} ${number(opinions)}건`).join(' · ')}
         </p>
       )}
     </figure>
@@ -163,9 +228,7 @@ function Briefing({
   source: IssueSourceFilter;
 }) {
   const briefing = issueBriefing(data, target, source);
-  const lines = briefing.bars
-    ? briefing.lines.filter(({ key }) => !key.startsWith('target:'))
-    : briefing.lines;
+  const lines = briefing.focus ? [] : briefing.lines;
   return (
     <section className="issue-briefing" aria-label="브리핑">
       <Flex justify="between" align="baseline" gap="2" wrap="wrap">
@@ -176,9 +239,7 @@ function Briefing({
           {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
         </Text>
       </Flex>
-      {briefing.bars && briefing.bars.rows.length + briefing.bars.few.length > 0 && (
-        <TargetBarChart bars={briefing.bars} />
-      )}
+      {briefing.focus && <FocusChart focus={briefing.focus} sources={data.sources} />}
       {lines.length ? (
         <ul>
           {lines.map((line, index) => (
@@ -201,7 +262,7 @@ function Briefing({
           ))}
         </ul>
       ) : (
-        !briefing.bars && (
+        !briefing.focus && (
           <Text as="p" size="2" color="gray">
             아직 집계할 구간이 없습니다.
           </Text>

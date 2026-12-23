@@ -177,8 +177,8 @@ export interface Briefing {
   /** Completion of the main window, for a meter beside the footnote. */
   completion: number | null;
   notes: string[];
-  /** Set for the every-target briefing: drawn as bars instead of the target lines. */
-  bars: TargetBars | null;
+  /** Set for tournament issues: drawn instead of `lines`, which stay for plain-text readers. */
+  focus: IssueFocus | null;
 }
 
 function negatives(phase: EventPhaseSummary, target: string) {
@@ -415,6 +415,156 @@ export function targetBars(
   };
 }
 
+/** One negative aspect of a target; `strong` is null where the source split has no strengths. */
+export interface FocusAspect {
+  aspect: string | null;
+  name: string;
+  negative: number;
+  strong: number | null;
+}
+/** Where a target's negative opinions came from, per source: places (rooms) and records. */
+export interface FocusSpread {
+  source: string;
+  short: string;
+  places: number;
+  records: number;
+}
+export interface TargetFocus extends TargetBar {
+  /** The largest negative aspects, drawn; the rest are listed in `restAspects`. */
+  aspects: FocusAspect[];
+  restAspects: FocusAspect[];
+  spread: FocusSpread[];
+  evidence: { record: EventRecord; quote: string; tail: string } | null;
+}
+/** The briefing's "what changed and why": one headline, then each target with enough negatives. */
+export interface IssueFocus {
+  phase: IssueWindowKey;
+  previous: IssueWindowKey | null;
+  days: number;
+  headline: string | null;
+  rows: TargetFocus[];
+  /** Opinions enough to read, but too few negatives to explain (under `FOCUS_MIN`). */
+  calm: TargetBar[];
+  few: { name: string; opinions: number }[];
+}
+/** Fewer negatives than this get a line, not a block: one or two complaints explain nothing. */
+export const FOCUS_MIN = 3;
+const FOCUS_ASPECTS = 3;
+
+function aspectsOf(
+  payload: IssueOpinionsPayload,
+  phase: EventPhaseSummary,
+  target: string,
+  filter: IssueSourceFilter,
+): FocusAspect[] {
+  const rows: FocusAspect[] = filter
+    ? [
+        ...payload.days
+          .filter((day) => day.phase === phase.key)
+          .flatMap((day) => day.negativeAspects)
+          .filter((row) => row.target === target && row.source === filter)
+          .reduce(
+            (sum, row) => sum.set(row.aspect, (sum.get(row.aspect) ?? 0) + row.count),
+            new Map<string | null, number>(),
+          ),
+      ].map(([aspect, negative]) => ({ aspect, name: aspectName(aspect), negative, strong: null }))
+    : (phase.targets.find(({ name }) => name === target)?.aspects ?? []).map((row) => ({
+        aspect: row.aspect,
+        name: aspectName(row.aspect),
+        negative: row.negative,
+        strong: row.strongNegative,
+      }));
+  return rows.filter(({ negative }) => negative > 0).sort((a, b) => b.negative - a.negative);
+}
+
+function spreadOf(
+  payload: IssueOpinionsPayload,
+  phase: EventPhaseSummary,
+  target: string,
+  filter: IssueSourceFilter,
+): FocusSpread[] {
+  const own = phase.records.filter(
+    (record) =>
+      record.target === target &&
+      record.label === 'negative' &&
+      (!filter || record.source === filter),
+  );
+  return chosenSources(payload.sources, filter)
+    .map(({ id, short }) => {
+      const mine = own.filter(({ source }) => source === id);
+      return {
+        source: id,
+        short,
+        places: new Set(mine.map((record) => record.room ?? record.id)).size,
+        records: mine.length,
+      };
+    })
+    .filter(({ records }) => records > 0);
+}
+
+function evidenceOf(
+  payload: IssueOpinionsPayload,
+  phase: EventPhaseSummary,
+  target: string,
+  filter: IssueSourceFilter,
+) {
+  // Records come sorted: negative first, clear ones first, newest first.
+  const record = phase.records.find(
+    (item) =>
+      item.target === target && item.label === 'negative' && (!filter || item.source === filter),
+  );
+  if (!record) return null;
+  const quote = record.summary || '요지 없음';
+  const tail = `— ${record.room || sourceOf(payload.sources, record.source)?.name || ''} · ${koreanClock(record.at)}`;
+  return { record, quote, tail };
+}
+
+/** The briefing of a tournament issue: the biggest change, then why, per target. */
+export function issueFocus(
+  payload: IssueOpinionsPayload,
+  target: string,
+  filter: IssueSourceFilter,
+): IssueFocus | null {
+  const bars = targetBars(payload, filter);
+  const main = payload.phases.filter(begun).at(-1);
+  if (!bars || !main) return null;
+  const pool = target ? bars.rows.filter(({ name }) => name === target) : bars.rows;
+  const detail = (row: TargetBar): TargetFocus => {
+    const aspects = aspectsOf(payload, main, row.name, filter);
+    return {
+      ...row,
+      aspects: aspects.slice(0, FOCUS_ASPECTS),
+      restAspects: aspects.slice(FOCUS_ASPECTS),
+      spread: spreadOf(payload, main, row.name, filter),
+      evidence: evidenceOf(payload, main, row.name, filter),
+    };
+  };
+  const rows = pool.filter(({ negative }) => negative >= (target ? 1 : FOCUS_MIN)).map(detail);
+  const calm = pool.filter(({ negative }) => negative < (target ? 1 : FOCUS_MIN));
+  const few = target ? bars.few.filter(({ name }) => name === target) : bars.few;
+  const rise = (row: TargetFocus) => row.negativePerDay - (row.previousPerDay ?? 0);
+  const top = [...rows].sort((a, b) => rise(b) - rise(a))[0];
+  let headline: string | null = null;
+  if (top) {
+    const why = top.aspects
+      .slice(0, 2)
+      .map(({ name, negative }) => `${name} ${formatCount(negative)}`)
+      .join(' · ');
+    const from =
+      bars.previous && top.previousPerDay !== null ? `${formatDecimal(top.previousPerDay)} → ` : '';
+    headline = `${top.name} 하루 부정 ${from}${formatDecimal(top.negativePerDay)}건${why ? ` — 주로 ${why}` : ''}`;
+  }
+  return {
+    phase: bars.phase,
+    previous: bars.previous,
+    days: bars.days,
+    headline,
+    rows,
+    calm,
+    few,
+  };
+}
+
 export function targetLines(payload: IssueOpinionsPayload, filter: IssueSourceFilter) {
   const bars = targetBars(payload, filter);
   if (!bars) return [];
@@ -441,10 +591,7 @@ export function issueBriefing(
 ): Briefing {
   const every = !target && payload.issue.targets.length > 1;
   const lines = every
-    ? [
-        ...targetLines(payload, filter),
-        ...tournamentLines(payload, target, filter).filter(({ key }) => key === 'upcoming'),
-      ]
+    ? targetLines(payload, filter)
     : payload.issue.kind === 'period'
       ? periodLines(payload, target, filter)
       : tournamentLines(payload, target, filter);
@@ -471,7 +618,7 @@ export function issueBriefing(
     footnote,
     completion: tally?.completion ?? null,
     notes: main ? caveats(payload, main, filter) : [],
-    bars: every ? targetBars(payload, filter) : null,
+    focus: payload.issue.kind === 'period' ? null : issueFocus(payload, target, filter),
   };
 }
 
