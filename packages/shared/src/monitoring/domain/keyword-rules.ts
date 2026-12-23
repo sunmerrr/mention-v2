@@ -9,7 +9,7 @@ const normalized = (value: string) =>
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const cache = new Map<string, RegExp>();
 function expression(keyword: string, numeric: boolean) {
-  const key = JSON.stringify([keyword, numeric]),
+  const key = `${numeric ? 1 : 0}${keyword}`,
     existing = cache.get(key);
   if (existing) return existing;
   const compact = normalized(keyword).replace(/[\s._-]+/gu, '');
@@ -29,7 +29,8 @@ function expression(keyword: string, numeric: boolean) {
   }
   const compiled = new RegExp(pattern, 'u');
   cache.set(key, compiled);
-  if (cache.size > 256) {
+  // Above the number of exclusion phrases in use: a smaller cap recompiled every phrase per text.
+  if (cache.size > 4096) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
