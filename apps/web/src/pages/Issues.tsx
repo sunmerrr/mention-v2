@@ -126,8 +126,10 @@ function TargetBarChart({ bars }: { bars: TargetBars }) {
               </span>
             </span>
             <span className="issue-tbars-value">
-              <b>{number(row.opinions)}건</b> · 부정 {number(row.negative)}건 (
-              {percent(row.negative / row.opinions)})
+              <span>
+                <b>{number(row.opinions)}건</b> · 부정 {number(row.negative)}건 (
+                {percent(row.negative / row.opinions)})
+              </span>
               <small>
                 하루 부정 {decimal(row.negativePerDay)}
                 {bars.previous && row.previousPerDay !== null && (
