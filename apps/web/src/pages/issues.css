@@ -569,3 +569,90 @@ tr[data-aspect="fairness"] th {
   border-radius: 3px;
   background: var(--mention-chart-positive-text);
 }
+
+/* Briefing bars: one per target, numbers beside each bar. */
+.issue-tbars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.issue-tbars figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--mention-text-secondary, inherit);
+  font-size: 13px;
+}
+.issue-tbars-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.issue-tbars i {
+  display: inline-block;
+}
+.issue-tbars-legend i {
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 2px;
+}
+.issue-tbars i[data-key="negative"] {
+  background: var(--mention-chart-negative);
+}
+.issue-tbars i[data-key="positive"] {
+  background: var(--mention-chart-positive);
+}
+.issue-tbars i[data-key="rest"] {
+  background: var(--mention-border-subtle);
+}
+.issue-tbars-row {
+  display: grid;
+  grid-template-columns: 96px minmax(120px, 1fr) minmax(220px, auto);
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.issue-tbars-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.issue-tbars-track {
+  display: block;
+  height: 18px;
+}
+.issue-tbars-bar {
+  display: flex;
+  min-width: 3px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.issue-tbars-bar i {
+  flex-basis: 0;
+  height: 100%;
+}
+.issue-tbars-value {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.issue-tbars-value small {
+  color: var(--mention-text-secondary, inherit);
+  font-size: 12px;
+}
+.issue-tbars-few {
+  margin: 0;
+  color: var(--mention-text-secondary, inherit);
+  font-size: 13px;
+}
+@media (max-width: 520px) {
+  .issue-tbars-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

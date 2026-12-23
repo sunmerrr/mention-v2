@@ -177,6 +177,8 @@ export interface Briefing {
   /** Completion of the main window, for a meter beside the footnote. */
   completion: number | null;
   notes: string[];
+  /** Set for the every-target briefing: drawn as bars instead of the target lines. */
+  bars: TargetBars | null;
 }
 
 function negatives(phase: EventPhaseSummary, target: string) {
@@ -358,32 +360,76 @@ function periodLines(payload: IssueOpinionsPayload, target: string, filter: stri
  * Every target of the main window in one line each, so a quiet target shows as 0, not missing.
  * "적음": fewer opinions than days with data (under one a day).
  */
-export function targetLines(payload: IssueOpinionsPayload, filter: IssueSourceFilter) {
-  const main = payload.phases.filter(begun).at(-1);
-  if (!main) return [];
+export interface TargetBar {
+  name: string;
+  opinions: number;
+  negative: number;
+  positive: number;
+  /** Negative opinions a day in the main window. */
+  negativePerDay: number;
+  /** The same in the window before it, when there is one with data. */
+  previousPerDay: number | null;
+}
+export interface TargetBars {
+  phase: IssueWindowKey;
+  previous: IssueWindowKey | null;
+  days: number;
+  rows: TargetBar[];
+  /** Fewer opinions than days with data: listed together instead of drawn. */
+  few: { name: string; opinions: number }[];
+}
+/** Every target of the latest begun window, by volume, for the briefing chart. */
+export function targetBars(
+  payload: IssueOpinionsPayload,
+  filter: IssueSourceFilter,
+): TargetBars | null {
+  const started = payload.phases.filter(begun);
+  const main = started.at(-1);
+  if (!main) return null;
+  const prev = started.at(-2);
   const days = dataDays(payload, main.key, filter);
-  const rows = payload.issue.targets
-    .map((name) => {
+  const prevDays = prev ? dataDays(payload, prev.key, filter) : 0;
+  const all = payload.issue.targets
+    .map((name): TargetBar => {
       const tally = tallyOf(main, name, filter);
-      return { name, opinions: tally?.opinions ?? 0, negative: tally?.counts.negative ?? 0 };
+      const before = prev && prevDays ? tallyOf(prev, name, filter) : undefined;
+      const negative = tally?.counts.negative ?? 0;
+      return {
+        name,
+        opinions: tally?.opinions ?? 0,
+        negative,
+        positive: tally?.counts.positive ?? 0,
+        negativePerDay: days ? negative / days : 0,
+        previousPerDay: before ? before.counts.negative / prevDays : null,
+      };
     })
     .sort((a, b) => b.opinions - a.opinions);
   // A target with fewer opinions than days says little on its own; list those together.
-  const few = rows.filter(({ opinions }) => !days || opinions < days);
-  const lines = rows
-    .filter((row) => !few.includes(row))
-    .map(
-      ({ name, opinions, negative }): BriefingLine => ({
-        key: `target:${name}`,
-        phase: main.key,
-        text: `${name}: 의견 ${formatCount(opinions)}건 · 부정 ${formatPercent(negative / opinions)} (하루 ${formatDecimal(negative / days)}건)`,
-      }),
-    );
-  if (few.length > 0)
+  const isFew = ({ opinions }: TargetBar) => !days || opinions < days;
+  return {
+    phase: main.key,
+    previous: prev && prevDays ? prev.key : null,
+    days,
+    rows: all.filter((row) => !isFew(row)),
+    few: all.filter(isFew).map(({ name, opinions }) => ({ name, opinions })),
+  };
+}
+
+export function targetLines(payload: IssueOpinionsPayload, filter: IssueSourceFilter) {
+  const bars = targetBars(payload, filter);
+  if (!bars) return [];
+  const lines = bars.rows.map(
+    ({ name, opinions, negative, negativePerDay }): BriefingLine => ({
+      key: `target:${name}`,
+      phase: bars.phase,
+      text: `${name}: 의견 ${formatCount(opinions)}건 · 부정 ${formatPercent(negative / opinions)} (하루 ${formatDecimal(negativePerDay)}건)`,
+    }),
+  );
+  if (bars.few.length > 0)
     lines.push({
       key: 'target:few',
-      phase: main.key,
-      text: `의견이 적은 대상: ${few.map(({ name, opinions }) => `${name} ${formatCount(opinions)}건`).join(' · ')}`,
+      phase: bars.phase,
+      text: `의견이 적은 대상: ${bars.few.map(({ name, opinions }) => `${name} ${formatCount(opinions)}건`).join(' · ')}`,
     });
   return lines;
 }
@@ -425,6 +471,7 @@ export function issueBriefing(
     footnote,
     completion: tally?.completion ?? null,
     notes: main ? caveats(payload, main, filter) : [],
+    bars: every ? targetBars(payload, filter) : null,
   };
 }
 
