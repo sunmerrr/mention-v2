@@ -11,12 +11,12 @@ import {
   ArrowUpRight,
   CheckCheck,
   Clock3,
-  CornerDownRight,
   FileText,
+  ImageIcon,
   MessageSquareText,
   RefreshCw,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ClassificationControl } from '../components/ClassificationControl';
 import { Empty, Failure, OpinionNote, Pending, Sentiment, time } from '../components/ui';
@@ -46,6 +46,7 @@ import {
 import { api } from '../queries';
 import { workspaceQuery } from '../workspace-query';
 
+/** A board image: shown inline once kept, otherwise a placeholder the reader can load. */
 function CapturedImage({ image, postId }: { image: PokergosuImage; postId: string }) {
   const client = useQueryClient();
   const load = useMutation({
@@ -64,55 +65,43 @@ function CapturedImage({ image, postId }: { image: PokergosuImage; postId: strin
     };
   }, [load.data?.state, image.state, client, postId]);
   const asset = ['cached', 'failed'].includes(image.state) ? image : load.data || image;
+  if (asset.state === 'cached')
+    return (
+      <a
+        className="board-image"
+        href={`/api/v1/monitoring/pokergosu/media/${asset.key}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <img
+          src={`/api/v1/monitoring/pokergosu/media/${asset.key}`}
+          alt={asset.alt || '수집된 원문 이미지'}
+          loading="lazy"
+          decoding="async"
+        />
+      </a>
+    );
+  const note =
+    load.data?.message ||
+    (asset.state === 'unsupported'
+      ? '외부 이미지라 원문에서만 볼 수 있습니다.'
+      : asset.state === 'failed'
+        ? asset.message || '이미지를 받지 못했습니다.'
+        : '');
   return (
-    <Box mb="3">
-      {asset.state === 'cached' ? (
-        <figure className="ds-source-image">
-          <a
-            href={`/api/v1/monitoring/pokergosu/media/${asset.key}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <img
-              src={`/api/v1/monitoring/pokergosu/media/${asset.key}`}
-              alt={asset.alt || '수집된 원문 이미지'}
-              loading="lazy"
-              decoding="async"
-            />
-          </a>
-          <Text as="p" size="1" color="gray">
-            보관 이미지 · 눌러서 크게 보기
-          </Text>
-        </figure>
-      ) : (
-        <Flex direction="column" align="start" gap="2">
-          <Text size="2">
-            {asset.alt || '원문 이미지'}
-            {asset.width ? ` · ${asset.width} × ${asset.height}` : ''}
-          </Text>
-          {asset.state === 'not_cached' ? (
-            <Button intent="secondary" loading={load.isPending} onClick={() => load.mutate()}>
-              {load.data?.state === 'not_cached' ? '보관 상태 확인' : '이미지 불러오기'}
-            </Button>
-          ) : (
-            <Text size="2" color="gray">
-              {asset.state === 'unsupported'
-                ? '외부 이미지 호스트입니다. 원문에서 확인해 주세요.'
-                : asset.message || '이미지를 받지 못했습니다. 자동으로 재시도하지 않습니다.'}
-            </Text>
-          )}
-          {load.data?.message && (
-            <Text size="1" color="gray" role="status">
-              {load.data.message}
-            </Text>
-          )}
-          <Text size="1" color="gray">
-            수집 당시와 이미지가 달라질 수 있습니다.
-          </Text>
-        </Flex>
+    <div className="board-image-slot">
+      <ImageIcon size={16} aria-hidden="true" />
+      <span>
+        이미지{asset.width ? ` ${asset.width}×${asset.height}` : ''}
+        {note && ` · ${note}`}
+      </span>
+      {asset.state === 'not_cached' && (
+        <Button intent="quiet" loading={load.isPending} onClick={() => load.mutate()}>
+          {load.data?.state === 'not_cached' ? '보관 확인' : '불러오기'}
+        </Button>
       )}
       {load.isError && <Failure error={load.error} />}
-    </Box>
+    </div>
   );
 }
 function ImageGallery({
@@ -126,19 +115,16 @@ function ImageGallery({
 }) {
   if (!images.length && !skipped) return null;
   return (
-    <Box my="4">
-      <Text as="p" size="2" weight="medium" mb="3">
-        수집한 이미지 주소 {images.length}개
-      </Text>
+    <div className="board-images">
       {images.map((image) => (
         <CapturedImage key={image.key} image={image} postId={postId} />
       ))}
       {!!skipped && (
         <Text as="p" size="1" color="gray">
-          이미지 주소를 읽지 못했거나 한도에 도달해 {skipped}개를 저장하지 못했습니다.
+          이미지 {skipped}개는 주소를 읽지 못해 저장하지 못했습니다.
         </Text>
       )}
-    </Box>
+    </div>
   );
 }
 function Keywords({ values }: { values: string[] }) {
@@ -519,11 +505,23 @@ function PostList() {
     </>
   );
 }
-/** Replies indent up to this depth; deeper ones stay at it and name who they answer. */
-const replyIndentLimit = 4;
+/** The board marks an edited post by prefixing the author's name; show it as a label instead. */
+function byline(author: string) {
+  const edited = author.startsWith('(수정됨)');
+  return { name: (edited ? author.slice(5) : author).trim(), edited };
+}
 
-/** Comments as the board shows them: replies under their parent, in the order they were saved. */
-function CommentThread({ comments, postId }: { comments: PokergosuComment[]; postId: string }) {
+/** Comments as a community board lists them: one row each, replies indented once under their parent. */
+function CommentThread({
+  comments,
+  postId,
+  writer,
+}: {
+  comments: PokergosuComment[];
+  postId: string;
+  /** The post's author, marked 글쓴이 where they comment. */
+  writer: string;
+}) {
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
   const children = new Map<string, PokergosuComment[]>();
   const roots: PokergosuComment[] = [];
@@ -545,61 +543,57 @@ function CommentThread({ comments, postId }: { comments: PokergosuComment[]; pos
     roots.push(comment);
     walk(comment);
   }
-  const render = (comment: PokergosuComment, depth: number): ReactNode => {
-    const replies = children.get(comment.id) ?? [];
-    const parent = comment.parentId ? byId.get(comment.parentId) : undefined;
-    // A reply whose parent was not saved still shows that it answers someone.
-    const missingParent = !!comment.parentId && !parent;
-    return (
-      <li
-        key={comment.id}
-        className="board-comment"
-        data-reply={depth > 0 || missingParent || undefined}
-      >
-        <div className="board-comment-card" data-keyword={comment.keywords.length > 0 || undefined}>
-          <div className="board-comment-head">
-            {(depth > 0 || missingParent) && (
-              <CornerDownRight size={14} aria-hidden="true" className="board-reply-mark" />
-            )}
-            <b>{comment.author || '작성자 미확인'}</b>
-            <span>{comment.publishedAt || '작성 시각 미확인'}</span>
-            {depth >= replyIndentLimit && <span className="board-depth">{depth}단계 답글</span>}
-          </div>
-          <p className="message-copy board-comment-text">
-            {depth > replyIndentLimit && parent && (
-              <span className="board-mention">@{parent.author || '작성자 미확인'} </span>
-            )}
-            {missingParent && (
-              <span className="board-mention">저장되지 않은 댓글에 단 답글 · </span>
-            )}
-            {comment.formattedText || comment.text || '이미지·미디어 댓글 (텍스트 해석 생략)'}
-          </p>
-          {comment.hasMedia && comment.text && (
-            <Text as="p" size="1" color="gray">
-              미디어 포함 · 이미지 내용 해석 생략
-            </Text>
-          )}
-          <ImageGallery images={comment.images} skipped={comment.imagesSkipped} postId={postId} />
-          {comment.hasMedia && !comment.images?.length && (
-            <Text as="p" size="1" color="gray">
-              이전 수집본은 미디어 표시만 있고 이미지 주소가 남아 있지 않을 수 있습니다.
-            </Text>
-          )}
-          {comment.keywords.length > 0 && (
-            <Box mt="2">
-              <Keywords values={comment.keywords} />
-            </Box>
-          )}
-        </div>
-        {replies.length > 0 && (
-          <ol className="board-replies" data-flat={depth + 1 > replyIndentLimit || undefined}>
-            {replies.map((reply) => render(reply, depth + 1))}
-          </ol>
-        )}
-      </li>
-    );
+  // Flatten each root's replies in thread order, so every reply sits one step in, as on the board.
+  const rows: { comment: PokergosuComment; depth: number }[] = [];
+  const add = (comment: PokergosuComment, depth: number) => {
+    rows.push({ comment, depth });
+    for (const reply of children.get(comment.id) ?? []) add(reply, depth + 1);
   };
-  return <ol className="board-thread">{roots.map((comment) => render(comment, 0))}</ol>;
+  for (const root of roots) add(root, 0);
+  return (
+    <ol className="board-thread">
+      {rows.map(({ comment, depth }) => {
+        const parent = comment.parentId ? byId.get(comment.parentId) : undefined;
+        const missingParent = !!comment.parentId && !parent;
+        const name = comment.author || '작성자 미확인';
+        return (
+          <li
+            key={comment.id}
+            className="board-comment"
+            data-reply={depth > 0 || missingParent || undefined}
+            data-keyword={comment.keywords.length > 0 || undefined}
+          >
+            <div className="board-comment-head">
+              <b className="board-nick">{name}</b>
+              {!!writer && comment.author === writer && (
+                <span className="board-writer">글쓴이</span>
+              )}
+              <time>{comment.publishedAt || '작성 시각 미확인'}</time>
+            </div>
+            <p className="message-copy board-comment-text">
+              {depth > 1 && parent && (
+                <span className="board-mention">@{parent.author || '작성자 미확인'} </span>
+              )}
+              {missingParent && <span className="board-mention">(저장되지 않은 댓글에 답글) </span>}
+              {comment.formattedText || comment.text || (comment.hasMedia ? '' : '내용 없음')}
+            </p>
+            <ImageGallery images={comment.images} skipped={comment.imagesSkipped} postId={postId} />
+            {comment.hasMedia && !comment.images?.length && (
+              <p className="board-image-slot">
+                <ImageIcon size={16} aria-hidden="true" />
+                <span>이미지·미디어 · 원문에서 확인</span>
+              </p>
+            )}
+            {comment.keywords.length > 0 && (
+              <Box mt="2">
+                <Keywords values={comment.keywords} />
+              </Box>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function PostDetail({ id }: { id: string }) {
@@ -650,54 +644,62 @@ function PostDetail({ id }: { id: string }) {
           <>
             <article className="board-post" aria-label="게시글 원문">
               <header className="board-head">
-                <span className="board-source">포커고수 게시글</span>
+                <span className="board-source">포커고수 · 자유게시판</span>
                 <h1 className="board-title">{data.post.title}</h1>
                 <div className="board-meta">
-                  <b>{data.post.author || '작성자 미확인'}</b>
-                  <span>{data.post.publishedAt || '작성 시각 미확인'}</span>
-                  <span>댓글 {data.post.commentCount}</span>
-                  <span>마지막 확인 {time(data.post.checkedAt)}</span>
+                  <span className="board-byline">
+                    <b className="board-nick">{byline(data.post.author).name || '작성자 미확인'}</b>
+                    {byline(data.post.author).edited && <span>수정됨</span>}
+                  </span>
+                  <span className="board-stats">
+                    <time>{data.post.publishedAt || '작성 시각 미확인'}</time>
+                    <span>
+                      댓글 <b>{data.post.commentCount}</b>
+                    </span>
+                  </span>
                 </div>
               </header>
+              <div className="board-body">
+                {(data.formattedBody || data.body) && (
+                  <p className="message-copy">{data.formattedBody || data.body}</p>
+                )}
+                <ImageGallery images={data.images} skipped={data.imagesSkipped} postId={id} />
+                {!(data.formattedBody || data.body) && !data.images?.length && (
+                  <Text as="p" color="gray">
+                    글자 없이 첨부만 올린 글입니다.
+                  </Text>
+                )}
+              </div>
               {data.post.keywords.length > 0 && (
                 <div className="board-keywords">
+                  <Text size="1" color="gray">
+                    일치 키워드
+                  </Text>
                   <Keywords values={data.post.keywords} />
                 </div>
               )}
-              <Text as="p" size="3" className="message-copy board-body">
-                {data.formattedBody ||
-                  data.body ||
-                  '글자 없이 이미지·첨부만 올린 글입니다. 이미지 내용은 해석하지 않습니다.'}
-              </Text>
-              <ImageGallery images={data.images} skipped={data.imagesSkipped} postId={id} />
             </article>
             <section className="board-comments" aria-label="댓글">
-              <header className="board-comments-head">
-                <h2>
-                  댓글 <b>{data.post.commentCount}</b>
-                </h2>
-                <Text as="p" size="1" color="gray">
-                  키워드 일치 {data.post.matchedComments}개 ·{' '}
-                  {data.coverage === 'visible-complete'
-                    ? '수집 당시 표시된 댓글 기준'
-                    : '댓글 일부가 누락됐거나 전체 범위를 확인하지 못했습니다.'}
-                </Text>
-                <Text as="p" size="1" color="gray">
-                  화면 표시 총수 {data.reportedComments ?? '미확인'} · 읽지 못해 건너뜀{' '}
-                  {data.skippedComments}개 · 표시되지 않은 댓글 {data.unavailableComments}개. 이미지
-                  내용은 해석하지 않습니다.
-                </Text>
-              </header>
+              <h2 className="board-comments-head">
+                댓글 <b>{data.post.commentCount}</b>
+              </h2>
               {data.comments.length ? (
-                <CommentThread comments={data.comments} postId={id} />
+                <CommentThread
+                  comments={data.comments}
+                  postId={id}
+                  writer={byline(data.post.author).name}
+                />
               ) : (
                 <Empty>저장된 댓글이 없습니다.</Empty>
               )}
-              {data.commentsLimited && (
-                <Text as="p" size="2" color="gray" mt="3">
-                  저장된 댓글 중 처음 100개를 표시합니다. 나머지는 포커고수 원문에서 확인해 주세요.
-                </Text>
-              )}
+              <p className="board-comments-foot">
+                마지막 확인 {time(data.post.checkedAt)} · 키워드 일치 댓글{' '}
+                {data.post.matchedComments}개 ·{' '}
+                {data.coverage === 'visible-complete'
+                  ? '수집 당시 표시된 댓글 전부'
+                  : `댓글 일부 누락 (화면 표시 ${data.reportedComments ?? '미확인'}, 건너뜀 ${data.skippedComments}, 표시 안 됨 ${data.unavailableComments})`}
+                {data.commentsLimited && ' · 처음 100개만 표시, 나머지는 원문에서 확인'}
+              </p>
             </section>
             {data.evaluations && (
               <div id="post-evaluations">

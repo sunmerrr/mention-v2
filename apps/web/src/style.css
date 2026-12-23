@@ -980,20 +980,19 @@ mark {
   }
 }
 
-/* Pokergosu post detail drawn like a community board: title block, body, then a threaded comment list. */
+/* Pokergosu post detail drawn like a typical community board: title bar, meta row, body, flat comment rows. */
 .board-post,
 .board-comments {
   margin-block-end: var(--mention-space-4);
-  padding: var(--mention-space-5);
   border: 1px solid var(--mention-border);
   border-radius: var(--mention-radius-surface);
   background: var(--color-panel-solid);
+  overflow: hidden;
 }
 .board-head {
   display: grid;
-  gap: 6px;
-  padding-block-end: var(--mention-space-4);
-  border-block-end: 2px solid var(--gray-12);
+  gap: 8px;
+  padding: var(--mention-space-4) var(--mention-space-5) 0;
 }
 .board-source {
   font-size: 12px;
@@ -1002,101 +1001,177 @@ mark {
 }
 .board-title {
   margin: 0;
-  font-size: var(--font-size-6);
-  line-height: 1.35;
+  font-size: var(--font-size-5);
+  font-weight: 700;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .board-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 16px;
+  margin-inline: calc(-1 * var(--mention-space-5));
+  padding: 10px var(--mention-space-5);
+  border-block: 1px solid var(--mention-border-subtle);
+  background: var(--gray-2);
   font-size: 13px;
   color: var(--mention-text-secondary);
 }
-.board-meta b {
-  color: var(--gray-12);
+.board-byline,
+.board-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
 }
-.board-keywords {
-  padding-block: var(--mention-space-3);
-  border-block-end: 1px solid var(--mention-border-subtle);
+.board-stats > * + *::before {
+  content: "|";
+  margin-inline-end: 12px;
+  color: var(--gray-6);
 }
-.board-body {
-  padding-block: var(--mention-space-5);
-  line-height: 1.75;
-}
-.board-comments-head {
-  display: grid;
-  gap: 2px;
-  padding-block-end: var(--mention-space-3);
-  border-block-end: 2px solid var(--gray-12);
-}
-.board-comments-head h2 {
-  margin: 0 0 4px;
-  font-size: var(--font-size-4);
-}
-.board-comments-head h2 b {
+.board-stats b {
   color: var(--mention-chart-pokergosu);
 }
-.board-thread,
-.board-replies {
+.board-nick {
+  color: var(--gray-12);
+  font-weight: 600;
+}
+.board-body {
+  min-block-size: 120px;
+  padding: var(--mention-space-5);
+  font-size: 15px;
+  line-height: 1.8;
+}
+.board-body > p {
+  margin: 0 0 var(--mention-space-3);
+}
+.board-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px var(--mention-space-5);
+  border-block-start: 1px solid var(--mention-border-subtle);
+}
+.board-images {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 8px 4px;
+}
+.board-image img {
+  display: block;
+  max-inline-size: min(100%, 720px);
+  max-block-size: 640px;
+  border-radius: 4px;
+}
+.board-image-slot {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--gray-7);
+  border-radius: 4px;
+  background: var(--gray-2);
+  font-size: 13px;
+  color: var(--mention-text-secondary);
+}
+.board-comments-head {
+  margin: 0;
+  padding: 12px var(--mention-space-5);
+  border-block-end: 1px solid var(--mention-border);
+  font-size: 15px;
+  font-weight: 600;
+}
+.board-comments-head b {
+  color: var(--mention-chart-pokergosu);
+}
+.board-thread {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.board-replies {
-  padding-inline-start: 24px;
-}
-.board-replies[data-flat] {
-  padding-inline-start: 0;
-}
-.board-comment-card {
-  padding: var(--mention-space-3) var(--mention-space-2);
+.board-comment {
+  position: relative;
+  padding: 12px var(--mention-space-5);
   border-block-end: 1px solid var(--mention-border-subtle);
 }
-.board-comment[data-reply] > .board-comment-card {
+.board-comment[data-reply] {
+  padding-inline-start: calc(var(--mention-space-5) + 28px);
   background: var(--gray-2);
 }
-.board-comment-card[data-keyword] {
+.board-comment[data-reply]::before {
+  content: "ㄴ";
+  position: absolute;
+  inset-inline-start: calc(var(--mention-space-5) + 8px);
+  inset-block-start: 12px;
+  font-size: 13px;
+  color: var(--gray-9);
+}
+.board-comment[data-keyword] {
   box-shadow: inset 3px 0 0 var(--mention-chart-pokergosu);
 }
 .board-comment-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 8px;
   margin-block-end: 4px;
   font-size: 13px;
 }
-.board-comment-head > span {
+.board-comment-head time {
+  margin-inline-start: auto;
   font-size: 12px;
   color: var(--mention-text-secondary);
 }
-.board-reply-mark {
-  color: var(--mention-text-secondary);
-}
-.board-depth {
+.board-writer {
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--gray-4);
+  border: 1px solid var(--mention-chart-pokergosu);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--mention-chart-pokergosu);
 }
 .board-comment-text {
   margin: 0;
   font-size: 14px;
+  line-height: 1.65;
+}
+.board-comment-text:empty {
+  display: none;
 }
 .board-mention {
   color: var(--mention-chart-pokergosu);
   font-weight: 600;
 }
+.board-comments-foot {
+  margin: 0;
+  padding: 10px var(--mention-space-5);
+  font-size: 12px;
+  color: var(--mention-text-secondary);
+}
 @media (max-width: 520px) {
-  .board-post,
-  .board-comments {
-    padding: var(--mention-space-3);
+  .board-head,
+  .board-body,
+  .board-comment,
+  .board-comments-head,
+  .board-comments-foot,
+  .board-keywords {
+    padding-inline: var(--mention-space-3);
   }
-  .board-title {
-    font-size: var(--font-size-5);
+  .board-meta {
+    margin-inline: calc(-1 * var(--mention-space-3));
+    padding-inline: var(--mention-space-3);
   }
-  .board-replies {
-    padding-inline-start: 12px;
+  .board-comment[data-reply] {
+    padding-inline-start: calc(var(--mention-space-3) + 22px);
+  }
+  .board-comment[data-reply]::before {
+    inset-inline-start: calc(var(--mention-space-3) + 4px);
   }
 }
 
