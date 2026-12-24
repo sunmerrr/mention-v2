@@ -370,6 +370,7 @@ export class IssueOpinions {
             : null,
         aspect: stance(label) ? row.aspect : null,
         strength: stance(label) ? row.strength : null,
+        topic: stance(label) ? row.topic : null,
         summary: row.summary,
         room: row.room,
         day: row.day,

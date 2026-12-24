@@ -20,6 +20,7 @@ import {
   type IssueSourceFilter,
   issueBriefing,
   issueTableRows,
+  koreanClock,
   matchesTarget,
   monthDay,
   recordPath,
@@ -129,10 +130,17 @@ function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSourc
     1,
     ...focus.rows.flatMap(({ aspects }) => aspects.map(({ negative }) => negative)),
   );
-  const strengths = focus.rows.some(({ aspects }) => aspects.some(({ strong }) => strong !== null));
+  const topicMax = Math.max(
+    1,
+    ...focus.rows.flatMap(({ topics }) => topics.map(({ negative }) => negative)),
+  );
+  const strengths = focus.rows.some(
+    ({ aspects, topics }) => topics.length > 0 || aspects.some(({ strong }) => strong !== null),
+  );
   return (
     <figure className="issue-focus" aria-label="대상별 부정 이유">
       {focus.headline && <p className="issue-focus-headline">{focus.headline}</p>}
+      {focus.latest && <p className="issue-focus-latest">{focus.latest}</p>}
       {focus.rows.length > 0 && (
         <figcaption>
           <PhaseMark phase={focus.phase} /> 대상별 부정 이유 ({number(focus.days)}일)
@@ -158,17 +166,65 @@ function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSourc
               )}
             </span>
           </p>
-          {row.aspects.map((aspect) => (
-            <div className="issue-focus-aspect" key={aspect.aspect ?? 'none'}>
-              <span>{aspect.name}</span>
-              <NegativeBar negative={aspect.negative} strong={aspect.strong} max={max} />
-              <span className="issue-focus-value">
-                {number(aspect.negative)}건
-                {aspect.strong !== null && <small> (뚜렷 {number(aspect.strong)})</small>}
-              </span>
+          {row.topics.map((topic) => (
+            <div className="issue-focus-topic" key={topic.topic}>
+              <div className="issue-focus-aspect">
+                <span>
+                  <b>{topic.topic}</b>
+                  {topic.fresh && <em className="issue-focus-fresh">오늘 처음</em>}
+                </span>
+                <NegativeBar negative={topic.negative} strong={topic.strong} max={topicMax} />
+                <span className="issue-focus-value">
+                  {number(topic.negative)}건<small> (뚜렷 {number(topic.strong)})</small>
+                </span>
+              </div>
+              <p className="issue-focus-note">
+                오늘 {number(topic.today)}건 · 전날 {number(topic.yesterday)}건 ·{' '}
+                {topic.spread
+                  .map(({ short, places, records }) =>
+                    places > 1 && places < records
+                      ? `${short} ${number(places)}곳 ${number(records)}건`
+                      : `${short} ${number(records)}건`,
+                  )
+                  .join(' · ')}{' '}
+                · {koreanClock(topic.firstAt)} 처음
+              </p>
+              {topic.evidence.map(({ record, quote, tail }) => (
+                <p className="issue-focus-note" key={`${record.source}:${record.id}`}>
+                  <Link to={detailHref(sources, record)}>"{quote}"</Link> {tail}
+                </p>
+              ))}
             </div>
           ))}
-          {row.restAspects.length > 0 && (
+          {row.topics.length > 0 && (row.restTopics.length > 0 || row.untagged > 0) && (
+            <p className="issue-focus-note">
+              그 밖의 주제:{' '}
+              {[
+                ...row.restTopics.map(({ topic, negative }) => `${topic} ${number(negative)}`),
+                ...(row.untagged > 0 ? [`주제 없음 ${number(row.untagged)}`] : []),
+              ].join(' · ')}
+            </p>
+          )}
+          {row.topics.length > 0 && row.aspects.length > 0 && (
+            <p className="issue-focus-note">
+              측면별:{' '}
+              {[...row.aspects, ...row.restAspects]
+                .map(({ name, negative }) => `${name} ${number(negative)}`)
+                .join(' · ')}
+            </p>
+          )}
+          {row.topics.length === 0 &&
+            row.aspects.map((aspect) => (
+              <div className="issue-focus-aspect" key={aspect.aspect ?? 'none'}>
+                <span>{aspect.name}</span>
+                <NegativeBar negative={aspect.negative} strong={aspect.strong} max={max} />
+                <span className="issue-focus-value">
+                  {number(aspect.negative)}건
+                  {aspect.strong !== null && <small> (뚜렷 {number(aspect.strong)})</small>}
+                </span>
+              </div>
+            ))}
+          {row.topics.length === 0 && row.restAspects.length > 0 && (
             <p className="issue-focus-note">
               그 밖:{' '}
               {row.restAspects
@@ -188,7 +244,7 @@ function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSourc
                 .join(' · ')}
             </p>
           )}
-          {row.evidence && (
+          {row.evidence && row.topics.length === 0 && (
             <p className="issue-focus-note">
               대표 근거:{' '}
               <Link to={detailHref(sources, row.evidence.record)}>"{row.evidence.quote}"</Link>{' '}

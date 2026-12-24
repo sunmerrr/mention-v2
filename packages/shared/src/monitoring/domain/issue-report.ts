@@ -429,10 +429,29 @@ export interface FocusSpread {
   places: number;
   records: number;
 }
+/** One matter a target's negatives are about: how much, since when, where, and what was said. */
+export interface FocusTopic {
+  topic: string;
+  negative: number;
+  strong: number;
+  /** Negatives on the latest day of the issue and on the day before it. */
+  today: number;
+  yesterday: number;
+  /** First negative on the topic in the window; `fresh` when that was today. */
+  firstAt: number;
+  fresh: boolean;
+  spread: FocusSpread[];
+  evidence: { record: EventRecord; quote: string; tail: string }[];
+}
 export interface TargetFocus extends TargetBar {
   /** The largest negative aspects, drawn; the rest are listed in `restAspects`. */
   aspects: FocusAspect[];
   restAspects: FocusAspect[];
+  /** The largest topics of the negatives, drawn in place of the aspects when there are any. */
+  topics: FocusTopic[];
+  restTopics: { topic: string; negative: number }[];
+  /** Negatives no topic was named for. */
+  untagged: number;
   spread: FocusSpread[];
   evidence: { record: EventRecord; quote: string; tail: string } | null;
 }
@@ -442,6 +461,8 @@ export interface IssueFocus {
   previous: IssueWindowKey | null;
   days: number;
   headline: string | null;
+  /** What the latest day added: its largest topic and the topics first seen on it. */
+  latest: string | null;
   rows: TargetFocus[];
   /** Opinions enough to read, but too few negatives to explain (under `FOCUS_MIN`). */
   calm: TargetBar[];
@@ -450,6 +471,76 @@ export interface IssueFocus {
 /** Fewer negatives than this get a line, not a block: one or two complaints explain nothing. */
 export const FOCUS_MIN = 3;
 const FOCUS_ASPECTS = 3;
+const FOCUS_TOPICS = 5;
+const TOPIC_EVIDENCE = 2;
+/** The catch-all topic says nothing about the matter: it is listed last, never drawn first. */
+const OTHER_TOPIC = '기타';
+
+function dayBefore(day: string) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function topicsOf(
+  payload: IssueOpinionsPayload,
+  phase: EventPhaseSummary,
+  target: string,
+  filter: IssueSourceFilter,
+) {
+  // Records come sorted: negative first, clear ones first, newest first.
+  const own = phase.records.filter(
+    (record) =>
+      record.target === target &&
+      record.label === 'negative' &&
+      (!filter || record.source === filter),
+  );
+  const yesterday = dayBefore(payload.today);
+  const groups = new Map<string, EventRecord[]>();
+  for (const record of own)
+    if (record.topic) groups.set(record.topic, [...(groups.get(record.topic) ?? []), record]);
+  const topics = [...groups]
+    .map(([topic, records]): FocusTopic => {
+      const firstAt = Math.min(...records.map(({ at }) => at));
+      return {
+        topic,
+        negative: records.length,
+        strong: records.filter(({ strength }) => strength === 'strong').length,
+        today: records.filter(({ day }) => day === payload.today).length,
+        yesterday: records.filter(({ day }) => day === yesterday).length,
+        firstAt,
+        fresh: records.every(({ day }) => day === payload.today),
+        spread: chosenSources(payload.sources, filter)
+          .map(({ id, short }) => {
+            const mine = records.filter(({ source }) => source === id);
+            return {
+              source: id,
+              short,
+              places: new Set(mine.map((record) => record.room ?? record.id)).size,
+              records: mine.length,
+            };
+          })
+          .filter((row) => row.records > 0),
+        evidence: records.slice(0, TOPIC_EVIDENCE).map((record) => ({
+          record,
+          quote: record.summary || '요지 없음',
+          tail: `— ${record.room || sourceOf(payload.sources, record.source)?.name || ''} · ${koreanClock(record.at)}`,
+        })),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.topic === OTHER_TOPIC) - Number(b.topic === OTHER_TOPIC) ||
+        b.negative - a.negative ||
+        b.today - a.today ||
+        a.topic.localeCompare(b.topic, 'ko'),
+    );
+  return {
+    topics: topics.slice(0, FOCUS_TOPICS),
+    restTopics: topics.slice(FOCUS_TOPICS).map(({ topic, negative }) => ({ topic, negative })),
+    untagged: own.filter(({ topic }) => !topic).length,
+  };
+}
 
 function aspectsOf(
   payload: IssueOpinionsPayload,
@@ -535,6 +626,7 @@ export function issueFocus(
       ...row,
       aspects: aspects.slice(0, FOCUS_ASPECTS),
       restAspects: aspects.slice(FOCUS_ASPECTS),
+      ...topicsOf(payload, main, row.name, filter),
       spread: spreadOf(payload, main, row.name, filter),
       evidence: evidenceOf(payload, main, row.name, filter),
     };
@@ -554,11 +646,25 @@ export function issueFocus(
       bars.previous && top.previousPerDay !== null ? `${formatDecimal(top.previousPerDay)} → ` : '';
     headline = `${top.name} 하루 부정 ${from}${formatDecimal(top.negativePerDay)}건${why ? ` — 주로 ${why}` : ''}`;
   }
+  const named = rows.flatMap((row) => row.topics.map((topic) => ({ name: row.name, ...topic })));
+  const busiest = [...named].sort((a, b) => b.today - a.today)[0];
+  const fresh = named.filter((topic) => topic.fresh && topic.topic !== OTHER_TOPIC);
+  const parts: string[] = [];
+  if (busiest && busiest.today > 0)
+    parts.push(
+      `가장 많은 불만은 ${busiest.name} ${busiest.topic} ${formatCount(busiest.today)}건(전날 ${formatCount(busiest.yesterday)}건)`,
+    );
+  if (fresh.length)
+    parts.push(
+      `새로 나온 주제는 ${fresh.map(({ name, topic, negative }) => `${name} ${topic} ${formatCount(negative)}건`).join(' · ')}`,
+    );
+  const latest = parts.length ? `${monthDay(payload.today)}: ${parts.join(', ')}` : null;
   return {
     phase: bars.phase,
     previous: bars.previous,
     days: bars.days,
     headline,
+    latest,
     rows,
     calm,
     few,

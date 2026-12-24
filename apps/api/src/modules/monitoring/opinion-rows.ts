@@ -21,6 +21,8 @@ export interface OpinionRow {
   at: number;
   aspect: string | null;
   strength: string | null;
+  /** What the judgement is about, where the classifier named it. */
+  topic: string | null;
   summary: string | null;
   /** Who set the label: `human` labels replace AI ones and are never overwritten by the AI. */
   origin: string | null;
@@ -79,7 +81,8 @@ export async function readKakaoOpinionRows(
       select 'kakao' as source, c.source_id as id, k.target as target, k.label as label,
         to_char(k.occurred_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day,
         (extract(epoch from k.occurred_at) * 1000)::float8 as at,
-        k.body->>'aspect' as aspect, k.body->>'strength' as strength, k.body->>'summary' as summary,
+        k.body->>'aspect' as aspect, k.body->>'strength' as strength, k.body->>'topic' as topic,
+        k.body->>'summary' as summary,
         k.body->>'origin' as origin, coalesce((k.body->>'stale')::boolean, false) as stale,
         r.room_id as "roomId", c.detail->'conversation'->>'room' as room,
         array(select jsonb_object_keys(coalesce(c.detail->'conversation'->'keywords', '{}'::jsonb)))
@@ -112,7 +115,8 @@ export async function readForumOpinionRows(
       select 'pokergosu' as source, p.source_id as id, e->>'target' as target,
         e->>'label' as label, to_char(p.published, 'YYYY-MM-DD') as day,
         (extract(epoch from p.published at time zone 'Asia/Seoul') * 1000)::float8 as at,
-        e->>'aspect' as aspect, e->>'strength' as strength, e->>'summary' as summary,
+        e->>'aspect' as aspect, e->>'strength' as strength, e->>'topic' as topic,
+        e->>'summary' as summary,
         e->>'origin' as origin, coalesce((e->>'stale')::boolean, false) as stale,
         null as "roomId", '포커고수' as room,
         array(select jsonb_array_elements_text(p.keywords)) as words,

@@ -513,6 +513,7 @@ export class EvidenceRepository {
         aspect: _aspect,
         strength: _strength,
         reason: _reason,
+        topic: _topic,
         evidence: _evidence,
         ...base
       } = current.body;

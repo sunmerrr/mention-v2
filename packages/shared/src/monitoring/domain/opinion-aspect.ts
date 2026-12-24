@@ -29,17 +29,25 @@ export const opinionStrengthNames: Record<OpinionStrength, string> = {
   light: '가벼운 반응',
 };
 
+/**
+ * What a complaint or praise is about in the community's own terms ("티켓 시상·남발"), so a
+ * briefing can group judgements by matter. Free text: the list of topics grows with the issues.
+ */
+export const OPINION_TOPIC_MAX = 20;
+
 /** Optional fields every classification may carry; older records simply lack them. */
 export const opinionDetailSchema = {
   aspect: z.enum(opinionAspects).optional(),
   strength: z.enum(opinionStrengths).optional(),
   reason: z.string().max(2000).optional(),
+  topic: z.string().trim().min(1).max(OPINION_TOPIC_MAX).optional(),
 };
 export interface OpinionDetail {
   aspect?: OpinionAspect;
   strength?: OpinionStrength;
   /** Why the label was chosen; the summary stays a short gist for readers. */
   reason?: string;
+  topic?: string;
 }
 
 /**
@@ -50,12 +58,15 @@ export function correctedOpinionDetail(
   current: OpinionDetail & { label: string },
   input: OpinionDetail & { verdict: string },
 ): OpinionDetail {
-  const sent = input.aspect || input.strength || input.reason;
+  const sent = input.aspect || input.strength || input.reason || input.topic;
   const source: OpinionDetail = sent ? input : current.label === input.verdict ? current : {};
+  // A person adjusting the aspect of an unchanged label does not unsay what it is about.
+  const topic = source.topic ?? (current.label === input.verdict ? current.topic : undefined);
   return {
     ...(source.aspect ? { aspect: source.aspect } : {}),
     ...(source.strength ? { strength: source.strength } : {}),
     ...(source.reason ? { reason: source.reason } : {}),
+    ...(topic ? { topic } : {}),
   };
 }
 

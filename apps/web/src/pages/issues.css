@@ -642,6 +642,32 @@ tr[data-aspect="fairness"] th {
   gap: 12px;
   font-size: 13px;
 }
+.issue-focus-latest {
+  margin: -4px 0 0;
+  font-size: 14px;
+}
+.issue-focus-topic {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+.issue-focus-topic .issue-focus-aspect {
+  grid-template-columns: 168px minmax(120px, 1fr) 128px;
+}
+.issue-focus-topic .issue-focus-note {
+  padding-left: 12px;
+}
+.issue-focus-fresh {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--mention-chart-negative);
+  border-radius: 3px;
+  color: var(--mention-chart-negative-text);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
 .issue-focus-track {
   display: block;
   height: 14px;
@@ -671,7 +697,8 @@ tr[data-aspect="fairness"] th {
   font-size: 13px;
 }
 @media (max-width: 520px) {
-  .issue-focus-aspect {
+  .issue-focus-aspect,
+  .issue-focus-topic .issue-focus-aspect {
     grid-template-columns: 80px minmax(60px, 1fr) auto;
     gap: 8px;
   }

@@ -182,6 +182,7 @@ export function forumEvaluations(
         ...(old?.aspect ? { aspect: old.aspect } : {}),
         ...(old?.strength ? { strength: old.strength } : {}),
         ...(old?.reason ? { reason: old.reason } : {}),
+        ...(old?.topic ? { topic: old.topic } : {}),
         ...(old?.evidence ? { evidence: old.evidence } : {}),
       };
       return { signature, evaluation: value };

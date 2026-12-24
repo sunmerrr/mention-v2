@@ -485,6 +485,8 @@ export interface EventRecord {
   aspect: string | null;
   /** `strong` or `light` on a positive, negative or mixed judgement. */
   strength: string | null;
+  /** What the judgement is about ("티켓 시상·남발"); null where none was named. */
+  topic: string | null;
   summary: string | null;
   room: string | null;
   day: string;
