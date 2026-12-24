@@ -53,6 +53,7 @@ import {
 } from '../design-system';
 import { relatedHref } from '../navigation';
 import { api } from '../queries';
+import { IssueTopic } from './IssueTopic';
 import {
   AspectBars,
   AspectHeatmap,
@@ -125,7 +126,17 @@ function NegativeBar({
  * bar labelled with its count), where it spread and the strongest evidence. The table below keeps
  * the plain counts, so this does not repeat them.
  */
-function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSource[] }) {
+function FocusChart({
+  focus,
+  sources,
+  issueId,
+}: {
+  focus: IssueFocus;
+  sources: IssueSource[];
+  issueId: string;
+}) {
+  const topicHref = (target: string, topic: string) =>
+    `/issues?${new URLSearchParams({ issue: issueId, target, topic })}`;
   const max = Math.max(
     1,
     ...focus.rows.flatMap(({ aspects }) => aspects.map(({ negative }) => negative)),
@@ -167,7 +178,12 @@ function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSourc
             </span>
           </p>
           {row.topics.map((topic) => (
-            <div className="issue-focus-topic" key={topic.topic}>
+            <Link
+              className="issue-focus-topic"
+              key={topic.topic}
+              to={topicHref(row.name, topic.topic)}
+              aria-label={`${row.name} ${topic.topic} 보고 보기`}
+            >
               <div className="issue-focus-aspect">
                 <span>
                   <b>{topic.topic}</b>
@@ -189,12 +205,7 @@ function FocusChart({ focus, sources }: { focus: IssueFocus; sources: IssueSourc
                   .join(' · ')}{' '}
                 · {koreanClock(topic.firstAt)} 처음
               </p>
-              {topic.evidence.map(({ record, quote, tail }) => (
-                <p className="issue-focus-note" key={`${record.source}:${record.id}`}>
-                  <Link to={detailHref(sources, record)}>"{quote}"</Link> {tail}
-                </p>
-              ))}
-            </div>
+            </Link>
           ))}
           {row.topics.length > 0 && (row.restTopics.length > 0 || row.untagged > 0) && (
             <p className="issue-focus-note">
@@ -295,7 +306,9 @@ function Briefing({
           {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
         </Text>
       </Flex>
-      {briefing.focus && <FocusChart focus={briefing.focus} sources={data.sources} />}
+      {briefing.focus && (
+        <FocusChart focus={briefing.focus} sources={data.sources} issueId={data.issue.id} />
+      )}
       {lines.length ? (
         <ul>
           {lines.map((line, index) => (
@@ -916,6 +929,7 @@ export default function Issues() {
       : issue?.targets.includes(requestedTarget)
         ? requestedTarget
         : '';
+  const topic = params.get('topic') ?? '';
   const [chosen, setSource] = useState<IssueSourceFilter>('');
   const sources = list.data?.sources ?? [];
   const source = sources.some(({ id }) => id === chosen) ? chosen : '';
@@ -944,7 +958,13 @@ export default function Issues() {
         <Empty>수집 기간과 겹치는 등록 이슈가 없습니다.</Empty>
       ) : (
         <>
-          <Flex gap="2" wrap="wrap" align="center" mb="2">
+          <Flex
+            gap="2"
+            wrap="wrap"
+            align="center"
+            mb="2"
+            display={topic && target ? 'none' : 'flex'}
+          >
             <Select.Root
               value={issueId}
               onValueChange={(value) => update({ issue: value, target: undefined })}
@@ -1004,6 +1024,13 @@ export default function Issues() {
             <Pending />
           ) : read.isError ? (
             <Failure error={read.error} retry={read.refetch} />
+          ) : topic && target ? (
+            <IssueTopic
+              data={read.data}
+              target={target}
+              topic={topic}
+              back={`/issues?${new URLSearchParams({ issue: issueId })}`}
+            />
           ) : (
             <Content data={read.data} target={target} source={source} />
           )}

@@ -441,7 +441,6 @@ export interface FocusTopic {
   firstAt: number;
   fresh: boolean;
   spread: FocusSpread[];
-  evidence: { record: EventRecord; quote: string; tail: string }[];
 }
 export interface TargetFocus extends TargetBar {
   /** The largest negative aspects, drawn; the rest are listed in `restAspects`. */
@@ -472,7 +471,6 @@ export interface IssueFocus {
 export const FOCUS_MIN = 3;
 const FOCUS_ASPECTS = 3;
 const FOCUS_TOPICS = 5;
-const TOPIC_EVIDENCE = 2;
 /** The catch-all topic says nothing about the matter: it is listed last, never drawn first. */
 const OTHER_TOPIC = '기타';
 
@@ -521,11 +519,6 @@ function topicsOf(
             };
           })
           .filter((row) => row.records > 0),
-        evidence: records.slice(0, TOPIC_EVIDENCE).map((record) => ({
-          record,
-          quote: record.summary || '요지 없음',
-          tail: `— ${record.room || sourceOf(payload.sources, record.source)?.name || ''} · ${koreanClock(record.at)}`,
-        })),
       };
     })
     .sort(
@@ -668,6 +661,145 @@ export function issueFocus(
     rows,
     calm,
     few,
+  };
+}
+
+/** Where a topic was said: a Kakao room, or the forum as one place. */
+export interface TopicPlace {
+  source: string;
+  name: string;
+  records: number;
+  firstAt: number;
+}
+export interface TopicDay {
+  day: string;
+  negative: number;
+  strong: number;
+}
+/** One topic of one target as a one-page report: the numbers, how it spread and what was said. */
+export interface TopicReport {
+  target: string;
+  topic: string;
+  phase: IssueWindowKey;
+  from: string | null;
+  to: string | null;
+  negative: number;
+  strong: number;
+  /** All negatives of the target in the window, for the topic's share. */
+  targetNegative: number;
+  today: number;
+  yesterday: number;
+  firstAt: number;
+  spread: FocusSpread[];
+  /** The report in sentences, most important first. */
+  summary: string[];
+  /** Every day from the first negative on the topic to the latest day of the issue. */
+  days: TopicDay[];
+  /** Places in the order the topic reached them. */
+  places: TopicPlace[];
+  /** Negatives on the topic: clear ones first, then newest first. */
+  records: EventRecord[];
+  /** Mixed judgements on the same topic: where the complaint met a defence. */
+  mixed: EventRecord[];
+}
+
+/** The report of one topic in the latest begun window; null when nothing there carries it. */
+export function topicReport(
+  payload: IssueOpinionsPayload,
+  target: string,
+  topic: string,
+): TopicReport | null {
+  const main = payload.phases.filter(begun).at(-1);
+  if (!main) return null;
+  const own = main.records.filter((record) => record.target === target);
+  const records = own
+    .filter((record) => record.label === 'negative' && record.topic === topic)
+    .sort(
+      (a, b) => Number(b.strength === 'strong') - Number(a.strength === 'strong') || b.at - a.at,
+    );
+  if (!records.length) return null;
+  const yesterdayKey = dayBefore(payload.today);
+  const first = records.reduce((a, b) => (a.at <= b.at ? a : b));
+  const negative = records.length;
+  const strong = records.filter(({ strength }) => strength === 'strong').length;
+  const targetNegative = own.filter(({ label }) => label === 'negative').length;
+  const today = records.filter(({ day }) => day === payload.today).length;
+  const yesterday = records.filter(({ day }) => day === yesterdayKey).length;
+  const spread = chosenSources(payload.sources, '')
+    .map(({ id, short }) => {
+      const mine = records.filter(({ source }) => source === id);
+      return {
+        source: id,
+        short,
+        places: new Set(mine.map((record) => record.room ?? record.id)).size,
+        records: mine.length,
+      };
+    })
+    .filter((row) => row.records > 0);
+  const byPlace = new Map<string, TopicPlace>();
+  for (const record of records) {
+    const name = record.room || sourceOf(payload.sources, record.source)?.name || record.source;
+    const key = `${record.source}\n${name}`;
+    const place = byPlace.get(key) ?? {
+      source: record.source,
+      name,
+      records: 0,
+      firstAt: record.at,
+    };
+    place.records++;
+    place.firstAt = Math.min(place.firstAt, record.at);
+    byPlace.set(key, place);
+  }
+  const places = [...byPlace.values()].sort((a, b) => a.firstAt - b.firstAt);
+  const days: TopicDay[] = [];
+  for (let day = payload.today; day >= first.day; day = dayBefore(day)) {
+    const mine = records.filter((record) => record.day === day);
+    days.unshift({
+      day,
+      negative: mine.length,
+      strong: mine.filter(({ strength }) => strength === 'strong').length,
+    });
+  }
+  const firstPlace = places[0];
+  const busiest = [...places].sort((a, b) => b.records - a.records)[0];
+  const where = spread
+    .map(({ short, places: count, records: n }) =>
+      count > 1 && count < n
+        ? `${short} ${formatCount(count)}곳 ${formatCount(n)}건`
+        : `${short} ${formatCount(n)}건`,
+    )
+    .join(', ');
+  const move = today > yesterday ? '늘었습니다' : today < yesterday ? '줄었습니다' : '같습니다';
+  const summary = [
+    `${windowName(main.key)} 구간 ${target} 부정 ${formatCount(targetNegative)}건 가운데 ${formatCount(negative)}건(${formatPercent(negative / targetNegative)})이 이 주제입니다. 뚜렷한 부정은 ${formatCount(strong)}건입니다.`,
+    `${monthDay(payload.today)} ${formatCount(today)}건으로 전날 ${formatCount(yesterday)}건${today === yesterday ? '과' : '보다'} ${move}.`,
+    ...(firstPlace
+      ? [
+          `${koreanClock(first.at)} ${firstPlace.name}에서 처음 나왔고, ${where}${places.length > 1 ? '으로 퍼졌습니다' : '에서만 나왔습니다'}.`,
+        ]
+      : []),
+    ...(busiest && places.length > 1
+      ? [`가장 많이 나온 곳은 ${busiest.name}(${formatCount(busiest.records)}건)입니다.`]
+      : []),
+  ];
+  return {
+    target,
+    topic,
+    phase: main.key,
+    from: main.from,
+    to: main.to,
+    negative,
+    strong,
+    targetNegative,
+    today,
+    yesterday,
+    firstAt: first.at,
+    spread,
+    summary,
+    days,
+    places,
+    records,
+    mixed: own.filter((record) => record.label === 'mixed' && record.topic === topic),
   };
 }
 
