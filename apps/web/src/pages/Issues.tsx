@@ -122,19 +122,10 @@ function NegativeBar({
 }
 
 /**
- * The briefing's picture: for each target with enough negatives, why (its negative aspects, every
- * bar labelled with its count), where it spread and the strongest evidence. The table below keeps
- * the plain counts, so this does not repeat them.
+ * The briefing's picture: for each target with enough negatives, what the negatives are about, every
+ * bar labelled with its count. Each topic opens its own report; the table below keeps the counts.
  */
-function FocusChart({
-  focus,
-  sources,
-  issueId,
-}: {
-  focus: IssueFocus;
-  sources: IssueSource[];
-  issueId: string;
-}) {
+function FocusChart({ focus, issueId }: { focus: IssueFocus; issueId: string }) {
   const topicHref = (target: string, topic: string) =>
     `/issues?${new URLSearchParams({ issue: issueId, target, topic })}`;
   const max = Math.max(
@@ -167,14 +158,7 @@ function FocusChart({
           <p className="issue-focus-head">
             <b>{row.name}</b>
             <span>
-              부정 <b>{number(row.negative)}건</b> · 의견 {number(row.opinions)}건 중{' '}
-              {percent(row.negative / row.opinions)} · 하루 {decimal(row.negativePerDay)}
-              {focus.previous && row.previousPerDay !== null && (
-                <>
-                  {' '}
-                  ← {windowName(focus.previous)} {decimal(row.previousPerDay)}
-                </>
-              )}
+              부정 <b>{number(row.negative)}건</b>
             </span>
           </p>
           {row.topics.map((topic) => (
@@ -216,14 +200,6 @@ function FocusChart({
               ].join(' · ')}
             </p>
           )}
-          {row.topics.length > 0 && row.aspects.length > 0 && (
-            <p className="issue-focus-note">
-              측면별:{' '}
-              {[...row.aspects, ...row.restAspects]
-                .map(({ name, negative }) => `${name} ${number(negative)}`)
-                .join(' · ')}
-            </p>
-          )}
           {row.topics.length === 0 &&
             row.aspects.map((aspect) => (
               <div className="issue-focus-aspect" key={aspect.aspect ?? 'none'}>
@@ -243,44 +219,8 @@ function FocusChart({
                 .join(' · ')}
             </p>
           )}
-          {row.spread.length > 0 && (
-            <p className="issue-focus-note">
-              부정이 나온 곳:{' '}
-              {row.spread
-                .map(({ short, places, records }) =>
-                  places > 1
-                    ? `${short} ${number(places)}곳 ${number(records)}건`
-                    : `${short} ${number(records)}건`,
-                )
-                .join(' · ')}
-            </p>
-          )}
-          {row.evidence && row.topics.length === 0 && (
-            <p className="issue-focus-note">
-              대표 근거:{' '}
-              <Link to={detailHref(sources, row.evidence.record)}>"{row.evidence.quote}"</Link>{' '}
-              {row.evidence.tail}
-            </p>
-          )}
         </div>
       ))}
-      {focus.calm.length > 0 && (
-        <p className="issue-focus-note">
-          부정이 적은 대상:{' '}
-          {focus.calm
-            .map(
-              ({ name, opinions, negative, positive }) =>
-                `${name} 의견 ${number(opinions)}건 (부정 ${number(negative)} · 긍정 ${number(positive)})`,
-            )
-            .join(' · ')}
-        </p>
-      )}
-      {focus.few.length > 0 && (
-        <p className="issue-focus-note">
-          의견이 적은 대상:{' '}
-          {focus.few.map(({ name, opinions }) => `${name} ${number(opinions)}건`).join(' · ')}
-        </p>
-      )}
     </figure>
   );
 }
@@ -306,9 +246,7 @@ function Briefing({
           {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
         </Text>
       </Flex>
-      {briefing.focus && (
-        <FocusChart focus={briefing.focus} sources={data.sources} issueId={data.issue.id} />
-      )}
+      {briefing.focus && <FocusChart focus={briefing.focus} issueId={data.issue.id} />}
       {lines.length ? (
         <ul>
           {lines.map((line, index) => (

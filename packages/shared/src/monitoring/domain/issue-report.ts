@@ -631,7 +631,8 @@ export function issueFocus(
   const top = [...rows].sort((a, b) => rise(b) - rise(a))[0];
   let headline: string | null = null;
   if (top) {
-    const why = top.aspects
+    // Topics already say why underneath; the aspect tail is for a target that has none.
+    const why = (top.topics.length ? [] : top.aspects)
       .slice(0, 2)
       .map(({ name, negative }) => `${name} ${formatCount(negative)}`)
       .join(' · ');
