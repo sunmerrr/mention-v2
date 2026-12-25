@@ -440,6 +440,15 @@ tr[data-aspect="fairness"] th {
   border-top: 1px solid var(--mention-border-subtle);
   overflow-wrap: anywhere;
 }
+.issue-compare-target a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--gray-8);
+  text-underline-offset: 3px;
+}
+.issue-compare-target a:hover {
+  color: var(--accent-11);
+}
 .issue-compare-cell {
   display: flex;
   flex-direction: column;

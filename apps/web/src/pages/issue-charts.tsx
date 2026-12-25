@@ -23,6 +23,7 @@ import {
   opinionAspectNames,
 } from '@app/shared/monitoring/domain/opinion-aspect';
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 /**
  * The issues page's charts, drawn as plain SVG so every mark can take focus and show its exact
@@ -462,17 +463,23 @@ export function fairnessSeries(
 /**
  * Window comparison as a grid: one row per target, one column per window (전/중/후). Each cell
  * holds two short bars on one shared scale — daily mean positive and negative — with the numbers
- * written beside them, and the two totals underneath, so a reader compares down a column or across a row without hunting for dots.
+ * written beside them, and the two totals underneath. With `href`, a target's name opens that
+ * target's own page; with `only`, the grid keeps that one row, so a reader compares down a column or across a row without hunting for dots.
  */
 export function SlopeChart({
   data,
   filter,
+  only,
+  href,
 }: {
   data: IssueOpinionsPayload;
   filter: IssueSourceFilter;
+  only?: string;
+  href?: (target: string) => string;
 }) {
   const phases = data.phases;
   const rows = data.issue.targets
+    .filter((target) => !only || target === only)
     .map((target) => ({
       target,
       cells: phases.map((phase) => {
@@ -521,7 +528,9 @@ export function SlopeChart({
       ))}
       {rows.map(({ target, cells }) => (
         <Fragment key={target}>
-          <div className="issue-compare-target">{target}</div>
+          <div className="issue-compare-target">
+            {href ? <Link to={href(target)}>{target}</Link> : target}
+          </div>
           {cells.map((cell) => (
             <div
               key={cell.phase.key}

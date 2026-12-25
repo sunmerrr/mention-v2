@@ -285,17 +285,24 @@ function Briefing({
   );
 }
 
-/** Targets × windows in one table; every number appears once on the page. */
-function PhaseTable({ data, source }: { data: IssueOpinionsPayload; source: IssueSourceFilter }) {
-  const rows = issueTableRows(data, source);
+/** One target's windows as exact numbers; it sits on that target's page, not on the overview. */
+function PhaseTable({
+  data,
+  target,
+  source,
+}: {
+  data: IssueOpinionsPayload;
+  target: string;
+  source: IssueSourceFilter;
+}) {
+  const rows = issueTableRows(data, source).filter((row) => row.target === target);
   const chosen = chosenSources(data.sources, source);
-  const many = data.issue.targets.length > 1;
   return (
     <div className="event-table-scroll">
       <Table.Root size="1" style={{ whiteSpace: 'nowrap' }}>
         <Table.Header>
           <Table.Row>
-            <Table.ColumnHeaderCell>{many ? '대상 · 구간' : '구간'}</Table.ColumnHeaderCell>
+            <Table.ColumnHeaderCell>구간</Table.ColumnHeaderCell>
             <Table.ColumnHeaderCell>의견</Table.ColumnHeaderCell>
             <Table.ColumnHeaderCell>하루 평균</Table.ColumnHeaderCell>
             <Table.ColumnHeaderCell>부정 비율</Table.ColumnHeaderCell>
@@ -311,7 +318,6 @@ function PhaseTable({ data, source }: { data: IssueOpinionsPayload; source: Issu
           {rows.map((row) => (
             <Table.Row key={`${row.target}:${row.key}`} data-tone={tone[row.key]}>
               <Table.RowHeaderCell>
-                {many && `${row.target} · `}
                 <PhaseMark phase={row.key} />{' '}
                 <Text size="1" color="gray">
                   {row.range}
@@ -784,6 +790,9 @@ function Content({
   source: IssueSourceFilter;
 }) {
   const period = data.issue.kind === 'period';
+  const many = data.issue.targets.length > 1;
+  const page = (name?: string) =>
+    `/issues?${new URLSearchParams({ issue: data.issue.id, ...(name ? { target: name } : {}) })}`;
   const [day, setDay] = useState<string | null>(null);
   const navigate = useNavigate();
   const pickDay = (next: string | null) => {
@@ -804,14 +813,31 @@ function Content({
           </Callout.Text>
         </Callout.Root>
       )}
+      {many && target && (
+        <Text size="2">
+          <Link to={page()}>← 모든 대상</Link>
+        </Text>
+      )}
       <Briefing data={data} target={target} source={source} />
       <ReportSection card title={period ? '기간 요약' : '전/중/후 비교'}>
         <Scope data={data} />
-        {!period && <SlopeChart data={data} filter={source} />}
-        <Disclosure title="정확한 숫자 표">
-          <PhaseTable data={data} source={source} />
-        </Disclosure>
-        <Rules data={data} source={source} />
+        {!period && (
+          <SlopeChart
+            data={data}
+            filter={source}
+            only={target || undefined}
+            href={many && !target ? page : undefined}
+          />
+        )}
+        {/* Exact numbers and counting rules belong to one target's page; the overview stays a picture. */}
+        {target && (
+          <>
+            <Disclosure title="정확한 숫자 표">
+              <PhaseTable data={data} target={target} source={source} />
+            </Disclosure>
+            <Rules data={data} source={source} />
+          </>
+        )}
       </ReportSection>
       <ReportSection card title="일별 추이">
         <Daily data={data} target={target} source={source} day={day} onDay={pickDay} />
