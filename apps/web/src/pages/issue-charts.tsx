@@ -461,8 +461,8 @@ export function fairnessSeries(
 
 /**
  * Window comparison as a grid: one row per target, one column per window (전/중/후). Each cell
- * holds two short bars on one shared scale — daily mean negative and positive — with the numbers
- * written beside them, so a reader compares down a column or across a row without hunting for dots.
+ * holds two short bars on one shared scale — daily mean positive and negative — with the numbers
+ * written beside them, and the two totals underneath, so a reader compares down a column or across a row without hunting for dots.
  */
 export function SlopeChart({
   data,
@@ -480,7 +480,7 @@ export function SlopeChart({
         const tally = filter ? own?.bySource[filter] : own?.all;
         const days = dataDays(data, phase.key, filter);
         if (!begun(phase) || !days)
-          return { phase, days, opinions: 0, negative: null, positive: null, rate: null };
+          return { phase, days, opinions: 0, negative: null, positive: null, counts: null };
         const opinions = tally?.opinions ?? 0;
         const negative = tally?.counts.negative ?? 0;
         const positive = tally?.counts.positive ?? 0;
@@ -490,7 +490,7 @@ export function SlopeChart({
           opinions,
           negative: negative / days,
           positive: positive / days,
-          rate: opinions ? negative / opinions : null,
+          counts: { positive, negative },
         };
       }),
     }))
@@ -531,7 +531,7 @@ export function SlopeChart({
               title={
                 cell.negative === null
                   ? undefined
-                  : `${target} · ${windowName(cell.phase.key)}\n의견 ${formatCount(cell.opinions)}건 · 데이터 있는 날 ${cell.days}일\n하루 평균 부정 ${formatDecimal(cell.negative)}건 · 긍정 ${formatDecimal(cell.positive ?? 0)}건`
+                  : `${target} · ${windowName(cell.phase.key)}\n의견 ${formatCount(cell.opinions)}건 · 데이터 있는 날 ${cell.days}일\n하루 평균 긍정 ${formatDecimal(cell.positive ?? 0)}건 · 부정 ${formatDecimal(cell.negative)}건`
               }
             >
               {cell.negative === null ? (
@@ -544,18 +544,20 @@ export function SlopeChart({
                 <span className="issue-compare-empty">의견 0건</span>
               ) : (
                 <>
-                  <div className="issue-compare-bar" data-key="negative">
-                    <span style={{ width: width(cell.negative) }} />
-                    <b>{formatDecimal(cell.negative)}</b>
-                  </div>
                   <div className="issue-compare-bar" data-key="positive">
                     <span style={{ width: width(cell.positive ?? 0) }} />
                     <b>{formatDecimal(cell.positive ?? 0)}</b>
                   </div>
-                  <div className="issue-compare-meta">
-                    의견 {formatCount(cell.opinions)}
-                    {cell.rate !== null && ` · 부정 ${formatPercent(cell.rate)}`}
+                  <div className="issue-compare-bar" data-key="negative">
+                    <span style={{ width: width(cell.negative) }} />
+                    <b>{formatDecimal(cell.negative)}</b>
                   </div>
+                  {cell.counts && (
+                    <div className="issue-compare-meta">
+                      긍정 {formatCount(cell.counts.positive)} / 부정{' '}
+                      {formatCount(cell.counts.negative)}
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -563,8 +565,8 @@ export function SlopeChart({
         </Fragment>
       ))}
       <div className="issue-compare-legend">
-        <span data-key="negative">하루 평균 부정</span>
         <span data-key="positive">하루 평균 긍정</span>
+        <span data-key="negative">하루 평균 부정</span>
         <span>막대 길이는 모든 칸이 같은 기준</span>
       </div>
     </div>
