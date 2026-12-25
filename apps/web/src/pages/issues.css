@@ -988,9 +988,6 @@ tr[data-aspect="fairness"] th {
 .issue-rooms [data-key="negative"] {
   --issue-rooms-fill: var(--mention-chart-negative);
 }
-.issue-rooms [data-key="other"] {
-  --issue-rooms-fill: var(--gray-8);
-}
 .issue-rooms-bar > span {
   background: var(--issue-rooms-fill);
 }

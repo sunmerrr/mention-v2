@@ -139,8 +139,8 @@ const left = 34,
   right = 8;
 
 /**
- * Daily opinions as diverging bars: positive up, negative down, other opinions as a thin gray
- * column on top. Days without data are hatched. A bar selects its day.
+ * Daily opinions as diverging bars: positive up, negative down; mixed and neutral are left out.
+ * Days without data are hatched. A bar selects its day.
  */
 export function DailyChart({
   data,
@@ -160,7 +160,7 @@ export function DailyChart({
   const days = data.days;
   if (!days.length) return null;
   const rows = days.map((day) => ({ day, ...dayCounts(day, target, filter) }));
-  const up = Math.max(1, ...rows.map((row) => row.positive + row.other));
+  const up = Math.max(1, ...rows.map((row) => row.positive));
   const down = Math.max(1, ...rows.map((row) => row.negative));
   const height = 200,
     top = 18,
@@ -222,7 +222,6 @@ export function DailyChart({
                 : [
                     ['긍정', formatCount(row.positive)],
                     ['부정', formatCount(row.negative)],
-                    ['혼합·중립·보류·미분류', formatCount(row.other)],
                   ],
             );
             const posHeight = row.positive * scaleUp;
@@ -264,16 +263,6 @@ export function DailyChart({
                       d={bar(x(index), base - 1, barWidth, posHeight, -1)}
                     />
                     <path
-                      className="issue-fill-other"
-                      d={bar(
-                        x(index) + barWidth * 0.3,
-                        base - 1 - posHeight - (posHeight ? 2 : 0),
-                        barWidth * 0.4,
-                        row.other * scaleUp,
-                        -1,
-                      )}
-                    />
-                    <path
                       className="issue-fill-negative"
                       d={bar(x(index), base + 1, barWidth, row.negative * scaleDown, 1)}
                     />
@@ -302,7 +291,6 @@ export function DailyChart({
         items={[
           { key: 'positive', label: '긍정(위)' },
           { key: 'negative', label: '부정(아래)' },
-          { key: 'other', label: '혼합·중립 등(얇게)' },
           { key: 'hatch', label: '빗금: 데이터 없음' },
         ]}
       />
@@ -850,8 +838,8 @@ export function AspectBars({
 }
 
 /**
- * Where the talk is: the three rooms with the most opinions in the latest window that has begun,
- * each one bar split into positive, negative and the rest, with every count written out. The
+ * Where the talk is: the three rooms with the most positive and negative opinions in the latest
+ * window that has begun, each one bar split into the two, with both counts written out. The
  * full list of rooms is the table underneath.
  */
 export function RoomTop({
@@ -869,7 +857,7 @@ export function RoomTop({
     phase.records.filter(
       (record) =>
         matchesTarget(target, record.target) &&
-        record.label !== 'excluded' &&
+        (record.label === 'positive' || record.label === 'negative') &&
         pick(filter, record.source),
     );
   const phase = data.phases
@@ -901,32 +889,25 @@ export function RoomTop({
         <span className="issue-rooms-phase" data-tone={tone[phase.key]}>
           {windowName(phase.key)}
         </span>{' '}
-        구간에 의견이 많이 나온 {top.length}곳 · 전체 {formatCount(ordered.length)}곳
+        구간에 긍정·부정이 많이 나온 {top.length}곳 · 전체 {formatCount(ordered.length)}곳
       </p>
       {top.map((room, index) => (
         <div key={room.name} className="issue-rooms-row">
           <div className="issue-rooms-name">
             {index + 1}. {room.name}
           </div>
-          <div className="issue-rooms-bar" title={`${room.name} 의견 ${formatCount(room.total)}건`}>
+          <div className="issue-rooms-bar">
             <span data-key="positive" style={{ width: share(room.positive) }} />
             <span data-key="negative" style={{ width: share(room.negative) }} />
-            <span
-              data-key="other"
-              style={{ width: share(room.total - room.positive - room.negative) }}
-            />
           </div>
           <div className="issue-rooms-count">
-            <b>{formatCount(room.total)}건</b> · 긍정 {formatCount(room.positive)} / 부정{' '}
-            {formatCount(room.negative)} / 그 밖{' '}
-            {formatCount(room.total - room.positive - room.negative)}
+            긍정 {formatCount(room.positive)} / 부정 <b>{formatCount(room.negative)}</b>
           </div>
         </div>
       ))}
       <div className="issue-rooms-legend">
         <span data-key="positive">긍정</span>
         <span data-key="negative">부정</span>
-        <span data-key="other">그 밖(중립·혼합)</span>
         <span>막대 길이는 1위 방 기준</span>
       </div>
     </div>
