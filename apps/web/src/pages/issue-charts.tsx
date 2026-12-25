@@ -520,8 +520,12 @@ export function SlopeChart({
           )}
         </div>
       ))}
-      {rows.map(({ target, cells }) => (
+      {rows.map(({ target, cells }, index) => (
         <Fragment key={target}>
+          {hovered === target && (
+            // One frame around the whole row; row 1 is the header.
+            <div className="issue-compare-rowmark" style={{ gridRow: index + 2 }} />
+          )}
           <div className="issue-compare-target" {...row(target)}>
             {href ? (
               <Link to={href(target)} onClick={(event) => event.stopPropagation()}>

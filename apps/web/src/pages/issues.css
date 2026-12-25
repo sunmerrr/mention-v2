@@ -390,6 +390,7 @@ tr[data-aspect="fairness"] th {
   grid-template-columns: minmax(64px, 110px) repeat(var(--issue-compare-cols, 3), minmax(0, 1fr));
   gap: 2px 8px;
   font-size: 12px;
+  position: relative;
 }
 .issue-compare-head {
   padding: 4px 6px;
@@ -455,8 +456,14 @@ tr[data-aspect="fairness"] th {
 .issue-compare-target[data-hover] a {
   color: var(--accent-11);
 }
-.issue-compare-cell[data-hover] {
-  box-shadow: inset 0 0 0 2px var(--accent-8);
+/* Out of flow, so it takes its grid row as its box without displacing the cells. */
+.issue-compare-rowmark {
+  position: absolute;
+  inset: 0;
+  grid-column: 1 / -1;
+  border: 2px solid var(--accent-8);
+  border-radius: 6px;
+  pointer-events: none;
 }
 .issue-compare-silent {
   grid-column: 1 / -1;
