@@ -933,3 +933,96 @@ tr[data-aspect="fairness"] th {
     grid-template-columns: minmax(0, 1fr) 56px 40px;
   }
 }
+
+/* Top rooms: one stacked bar per room, every count written beside it. */
+.issue-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.issue-rooms-head {
+  margin: 0;
+  color: var(--mention-text-secondary);
+}
+.issue-rooms-phase {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--gray-12);
+}
+.issue-rooms-phase[data-tone="before"] {
+  background: var(--issue-before-band);
+}
+.issue-rooms-phase[data-tone="during"] {
+  background: var(--issue-during-band);
+}
+.issue-rooms-phase[data-tone="after"] {
+  background: var(--issue-after-band);
+}
+.issue-rooms-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr);
+  gap: 2px 12px;
+  align-items: center;
+}
+.issue-rooms-name {
+  font-weight: 600;
+  color: var(--gray-12);
+  overflow-wrap: anywhere;
+}
+.issue-rooms-bar {
+  display: flex;
+  height: 14px;
+}
+.issue-rooms-bar > span {
+  display: block;
+  height: 100%;
+}
+.issue-rooms-bar > span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.issue-rooms [data-key="positive"] {
+  --issue-rooms-fill: var(--mention-chart-positive);
+}
+.issue-rooms [data-key="negative"] {
+  --issue-rooms-fill: var(--mention-chart-negative);
+}
+.issue-rooms [data-key="other"] {
+  --issue-rooms-fill: var(--gray-8);
+}
+.issue-rooms-bar > span {
+  background: var(--issue-rooms-fill);
+}
+.issue-rooms-count {
+  grid-column: 2;
+  font-variant-numeric: tabular-nums;
+  color: var(--mention-text-secondary);
+}
+.issue-rooms-count > b {
+  color: var(--gray-12);
+}
+.issue-rooms-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--mention-text-secondary);
+}
+.issue-rooms-legend > span[data-key]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--issue-rooms-fill);
+}
+@media (max-width: 520px) {
+  .issue-rooms-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .issue-rooms-count {
+    grid-column: 1;
+  }
+}

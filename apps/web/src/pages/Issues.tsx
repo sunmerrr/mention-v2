@@ -35,7 +35,7 @@ import {
 } from '@app/shared/monitoring/domain/opinion-aspect';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, Failure, labels, Pending, Sentiment, time } from '../components/ui';
 import {
   Badge,
@@ -62,7 +62,7 @@ import {
   LinePanel,
   Meter,
   per10kSeries,
-  RoomStrip,
+  RoomTop,
   SlopeChart,
   tone,
 } from './issue-charts';
@@ -794,7 +794,6 @@ function Content({
   const page = (name?: string) =>
     `/issues?${new URLSearchParams({ issue: data.issue.id, ...(name ? { target: name } : {}) })}`;
   const [day, setDay] = useState<string | null>(null);
-  const navigate = useNavigate();
   const pickDay = (next: string | null) => {
     setDay(next);
     if (next) document.getElementById('issue-evidence')?.scrollIntoView({ behavior: 'smooth' });
@@ -843,11 +842,10 @@ function Content({
         <Daily data={data} target={target} source={source} day={day} onDay={pickDay} />
       </ReportSection>
       <ReportSection card title="어느 방에서 나왔나">
-        <RoomStrip
+        <RoomTop
           data={data}
           target={target}
           filter={source}
-          open={(record) => navigate(detailHref(data.sources, record))}
           roomName={(record) => record.room || sourceOf(data.sources, record.source)?.name || ''}
         />
         <Disclosure title="방별 정확한 숫자">

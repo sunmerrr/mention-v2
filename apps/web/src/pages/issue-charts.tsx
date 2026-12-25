@@ -13,7 +13,6 @@ import {
   formatDecimal,
   formatPercent,
   type IssueSourceFilter,
-  koreanClock,
   matchesTarget,
   monthDay,
   windowName,
@@ -93,14 +92,6 @@ function Frame({ children, caption }: { children: ReactNode; caption?: ReactNode
 }
 
 const pick = (filter: IssueSourceFilter, source: string) => !filter || source === filter;
-const labelNames: Record<string, string> = {
-  positive: '긍정',
-  negative: '부정',
-  mixed: '혼합',
-  neutral: '중립',
-  uncertain: '판단 보류',
-  unreviewed: '미분류',
-};
 
 /** Per day: positive, other opinions (mixed, neutral, pending), negative for one target. */
 function dayCounts(day: EventDay, target: string, filter: IssueSourceFilter) {
@@ -859,145 +850,85 @@ export function AspectBars({
 }
 
 /**
- * Rooms in the order they first carried the issue; each dot one opinion at its time, coloured
- * by stance, on the window bands. Count and negatives on the right; a dot opens the record.
+ * Where the talk is: the three rooms with the most opinions in the latest window that has begun,
+ * each one bar split into positive, negative and the rest, with every count written out. The
+ * full list of rooms is the table underneath.
  */
-export function RoomStrip({
+export function RoomTop({
   data,
   target,
   filter,
-  open,
   roomName,
 }: {
   data: IssueOpinionsPayload;
   target: string;
   filter: IssueSourceFilter;
-  open: (record: EventRecord) => void;
   roomName: (record: Pick<EventRecord, 'source' | 'room'>) => string;
 }) {
-  const { ref, width } = useWidth();
-  const { bind, view } = useTip();
-  const [all, setAll] = useState(false);
-  const records = data.phases
-    .filter(begun)
-    .flatMap((phase) => phase.records)
-    .filter(
+  const recordsOf = (phase: EventPhaseSummary) =>
+    phase.records.filter(
       (record) =>
         matchesTarget(target, record.target) &&
         record.label !== 'excluded' &&
         pick(filter, record.source),
     );
-  const rooms = new Map<string, { name: string; first: number; records: EventRecord[] }>();
-  for (const record of records) {
+  const phase = data.phases
+    .filter(begun)
+    .reverse()
+    .find((candidate) => recordsOf(candidate).length);
+  if (!phase) return <p className="issue-empty">의견이 나온 방이 없습니다.</p>;
+  const rooms = new Map<
+    string,
+    { name: string; total: number; positive: number; negative: number }
+  >();
+  for (const record of recordsOf(phase)) {
     const key = `${record.source}:${record.room ?? ''}`;
-    const room = rooms.get(key) ?? { name: roomName(record), first: record.at, records: [] };
-    room.records.push(record);
-    room.first = Math.min(room.first, record.at);
+    const room = rooms.get(key) ?? { name: roomName(record), total: 0, positive: 0, negative: 0 };
+    room.total += 1;
+    if (record.label === 'positive') room.positive += 1;
+    if (record.label === 'negative') room.negative += 1;
     rooms.set(key, room);
   }
-  const ordered = [...rooms.values()].sort((a, b) => a.first - b.first);
-  if (!ordered.length) return <p className="issue-empty">의견이 나온 방이 없습니다.</p>;
-  const shown = all ? ordered : ordered.slice(0, 12);
-  const firstDay = data.days[0]?.day ?? '';
-  const lastDay = data.days.at(-1)?.day ?? firstDay;
-  const start = Date.parse(`${firstDay}T00:00:00+09:00`);
-  const end = Date.parse(`${lastDay}T00:00:00+09:00`) + 86_400_000;
-  const narrow = width < 520;
-  const labelWidth = narrow ? 0 : 150,
-    countWidth = 70,
-    rowHeight = narrow ? 34 : 22,
-    top = 18;
-  const span = width - labelWidth - countWidth - 8;
-  const tx = (at: number) => labelWidth + ((at - start) / (end - start)) * span;
-  const height = top + shown.length * rowHeight + 6;
-  const dayX = (day: string) => tx(Date.parse(`${day}T00:00:00+09:00`));
+  const ordered = [...rooms.values()].sort(
+    (a, b) => b.total - a.total || b.negative - a.negative || a.name.localeCompare(b.name),
+  );
+  const top = ordered.slice(0, 3);
+  const max = top[0]?.total ?? 1;
+  const share = (count: number) => `${(count / max) * 100}%`;
   return (
-    <div ref={ref} className="issue-chart-wrap">
-      <Frame>
-        <svg width={width} height={height} aria-label="방별 처음 나온 순서와 의견 시각">
-          {bandsOf(data).map(({ phase }) => (
-            <g key={phase.key} className={`issue-band-${tone[phase.key]}`}>
-              <rect
-                className="issue-band-rect"
-                x={dayX(phase.from as string)}
-                y={2}
-                width={
-                  dayX(phase.to as string) +
-                  span / Math.max(1, data.days.length) -
-                  dayX(phase.from as string)
-                }
-                height={height - 4}
-              />
-              <text className="issue-band-label" x={dayX(phase.from as string) + 4} y={13}>
-                {windowName(phase.key)}
-              </text>
-            </g>
-          ))}
-          {shown.map((room, row) => {
-            const y = top + row * rowHeight + rowHeight / 2 + (narrow ? 6 : 0);
-            const negatives = room.records.filter(({ label }) => label === 'negative').length;
-            return (
-              <g key={`${room.name}:${room.first}`}>
-                {narrow ? (
-                  <text className="issue-row-label" x={4} y={y - 9}>
-                    {row + 1}. {room.name}
-                  </text>
-                ) : (
-                  <text className="issue-row-label" x={labelWidth - 6} y={y + 4} textAnchor="end">
-                    {room.name.length > 18 ? `${room.name.slice(0, 17)}…` : room.name}
-                  </text>
-                )}
-                <line className="issue-grid" x1={labelWidth} x2={labelWidth + span} y1={y} y2={y} />
-                {room.records.map((record) => (
-                  // biome-ignore lint/a11y/useSemanticElements: an SVG mark cannot be an HTML button; it takes focus and answers Enter itself
-                  <circle
-                    key={`${record.source}:${record.id}:${record.target}`}
-                    className="issue-strip-dot"
-                    data-label={
-                      record.label === 'negative' || record.label === 'positive'
-                        ? record.label
-                        : 'other'
-                    }
-                    cx={tx(record.at)}
-                    cy={y}
-                    r={4}
-                    onClick={() => open(record)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') open(record);
-                    }}
-                    {...bind(
-                      Math.min(tx(record.at), width - 200),
-                      y + 8,
-                      `${room.name} · ${koreanClock(record.at)}`,
-                      [
-                        ['판정', labelNames[record.label] ?? record.label],
-                        ['요지', record.summary ?? '요지 없음'],
-                      ],
-                    )}
-                    role="button"
-                  />
-                ))}
-                <text className="issue-value" x={width - 4} y={y + 4} textAnchor="end">
-                  {formatCount(room.records.length)} · 부정 {formatCount(negatives)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-        {view}
-      </Frame>
-      <Legend
-        items={[
-          { key: 'positive', label: '긍정' },
-          { key: 'negative', label: '부정' },
-          { key: 'other', label: '기타' },
-        ]}
-      />
-      {ordered.length > 12 && (
-        <button type="button" className="issue-more" onClick={() => setAll(!all)}>
-          {all ? '처음 12곳만 보기' : `나머지 ${ordered.length - 12}곳 더 보기`}
-        </button>
-      )}
+    <div className="issue-rooms">
+      <p className="issue-rooms-head">
+        <span className="issue-rooms-phase" data-tone={tone[phase.key]}>
+          {windowName(phase.key)}
+        </span>{' '}
+        구간에 의견이 많이 나온 {top.length}곳 · 전체 {formatCount(ordered.length)}곳
+      </p>
+      {top.map((room, index) => (
+        <div key={room.name} className="issue-rooms-row">
+          <div className="issue-rooms-name">
+            {index + 1}. {room.name}
+          </div>
+          <div className="issue-rooms-bar" title={`${room.name} 의견 ${formatCount(room.total)}건`}>
+            <span data-key="positive" style={{ width: share(room.positive) }} />
+            <span data-key="negative" style={{ width: share(room.negative) }} />
+            <span
+              data-key="other"
+              style={{ width: share(room.total - room.positive - room.negative) }}
+            />
+          </div>
+          <div className="issue-rooms-count">
+            <b>{formatCount(room.total)}건</b> · 긍정 {formatCount(room.positive)} / 부정{' '}
+            {formatCount(room.negative)} / 그 밖{' '}
+            {formatCount(room.total - room.positive - room.negative)}
+          </div>
+        </div>
+      ))}
+      <div className="issue-rooms-legend">
+        <span data-key="positive">긍정</span>
+        <span data-key="negative">부정</span>
+        <span data-key="other">그 밖(중립·혼합)</span>
+        <span>막대 길이는 1위 방 기준</span>
+      </div>
     </div>
   );
 }
