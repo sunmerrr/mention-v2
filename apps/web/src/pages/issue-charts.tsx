@@ -523,8 +523,12 @@ export function SlopeChart({
       {rows.map(({ target, cells }, index) => (
         <Fragment key={target}>
           {hovered === target && (
-            // One frame around the whole row; row 1 is the header.
-            <div className="issue-compare-rowmark" style={{ gridRow: index + 2 }} />
+            // One frame around the whole row; row 1 is the header. Both lines are named: an
+            // out-of-flow item with an open end would run to the bottom of the grid.
+            <div
+              className="issue-compare-rowmark"
+              style={{ gridRow: `${index + 2} / ${index + 3}` }}
+            />
           )}
           <div className="issue-compare-target" {...row(target)}>
             {href ? (
