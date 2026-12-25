@@ -23,7 +23,7 @@ import {
   opinionAspectNames,
 } from '@app/shared/monitoring/domain/opinion-aspect';
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 /**
  * The issues page's charts, drawn as plain SVG so every mark can take focus and show its exact
@@ -463,8 +463,9 @@ export function fairnessSeries(
 /**
  * Window comparison as a grid: one row per target, one column per window (전/중/후). Each cell
  * holds two short bars on one shared scale — daily mean positive and negative — with the numbers
- * written beside them, and the two totals underneath. With `href`, a target's name opens that
- * target's own page; with `only`, the grid keeps that one row, so a reader compares down a column or across a row without hunting for dots.
+ * written beside them, and the two totals underneath. With `href`, clicking anywhere on a row
+ * opens that target's own page; with `only`, the grid keeps that one row. Targets nobody has
+ * talked about in any window are named in one line underneath instead of taking a row each, so a reader compares down a column or across a row without hunting for dots.
  */
 export function SlopeChart({
   data,
@@ -478,7 +479,9 @@ export function SlopeChart({
   href?: (target: string) => string;
 }) {
   const phases = data.phases;
-  const rows = data.issue.targets
+  const navigate = useNavigate();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const all = data.issue.targets
     .filter((target) => !only || target === only)
     .map((target) => ({
       target,
@@ -505,6 +508,18 @@ export function SlopeChart({
       (a, b) =>
         b.cells.reduce((s, c) => s + c.opinions, 0) - a.cells.reduce((s, c) => s + c.opinions, 0),
     );
+  const silent = only ? [] : all.filter(({ cells }) => cells.every((c) => c.opinions === 0));
+  const rows = all.filter((row) => !silent.includes(row));
+  const row = (target: string) =>
+    href
+      ? {
+          'data-link': true,
+          'data-hover': hovered === target || undefined,
+          onClick: () => navigate(href(target)),
+          onMouseEnter: () => setHovered(target),
+          onMouseLeave: () => setHovered(null),
+        }
+      : {};
   const max = Math.max(
     0.1,
     ...rows.flatMap(({ cells }) => cells.flatMap((c) => [c.negative ?? 0, c.positive ?? 0])),
@@ -528,8 +543,14 @@ export function SlopeChart({
       ))}
       {rows.map(({ target, cells }) => (
         <Fragment key={target}>
-          <div className="issue-compare-target">
-            {href ? <Link to={href(target)}>{target}</Link> : target}
+          <div className="issue-compare-target" {...row(target)}>
+            {href ? (
+              <Link to={href(target)} onClick={(event) => event.stopPropagation()}>
+                {target}
+              </Link>
+            ) : (
+              target
+            )}
           </div>
           {cells.map((cell) => (
             <div
@@ -537,6 +558,7 @@ export function SlopeChart({
               className="issue-compare-cell"
               data-tone={tone[cell.phase.key]}
               data-empty={cell.negative === null || cell.opinions === 0 || undefined}
+              {...row(target)}
               title={
                 cell.negative === null
                   ? undefined
@@ -573,6 +595,11 @@ export function SlopeChart({
           ))}
         </Fragment>
       ))}
+      {silent.length > 0 && (
+        <div className="issue-compare-silent">
+          의견 0건: {silent.map(({ target }) => target).join(', ')}
+        </div>
+      )}
       <div className="issue-compare-legend">
         <span data-key="positive">하루 평균 긍정</span>
         <span data-key="negative">하루 평균 부정</span>
