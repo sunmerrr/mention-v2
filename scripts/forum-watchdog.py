@@ -30,12 +30,22 @@ def run(*args):
 
 def check():
     issues = {}
-    try:
-        line = run('exec', 'mention-live-postgres-1', 'df', '-Pk', '/var/lib/postgresql/data').splitlines()[-1]
-        used = int(line.split()[-2].rstrip('%'))
+    probes = [
+        ('PostgreSQL 컨테이너', [str(BIN), 'exec', 'mention-live-postgres-1', 'df', '-Pk', '/var/lib/postgresql/data']),
+        ('운영 VM', [str(ROOT / '.dev/tools/lima/bin/limactl'), 'shell', 'mention-live', '--',
+                    'df', '-Pk', '/home/we.guest/.local/share/docker/volumes']),
+    ]
+    for _, command in probes:
+        try:
+            output = subprocess.check_output(command, env=dict(ENV, LIMA_HOME=str(ROOT / '.dev/infra/lima')),
+                                             timeout=12, stderr=subprocess.PIPE, text=True)
+            used = int(output.splitlines()[-1].split()[-2].rstrip('%'))
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            continue
         if used >= 90:
             issues['disk'] = f'가상디스크 사용률 {used}%. 저장 중단 위험. 빌드 캐시와 DB 사용량을 확인하고 여유 공간을 확보하세요.'
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        break
+    else:
         issues['disk_probe'] = '가상디스크 조회 실패. 운영 VM과 Docker 및 PostgreSQL 컨테이너 상태를 확인하세요.'
     try:
         with urllib.request.urlopen('http://127.0.0.1:8791/health', timeout=5) as response:
