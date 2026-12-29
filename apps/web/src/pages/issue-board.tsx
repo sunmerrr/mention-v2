@@ -97,6 +97,12 @@ export interface Board {
   negative: number;
   strong: number;
   positive: number;
+  /** Judged opinions (positive, negative, mixed, neutral): what the shares are a share of. */
+  judged: number;
+  /** Negatives among the judged opinions, from the same tally as `judged`. */
+  judgedNegative: number;
+  /** Days of the window that have data. */
+  days: number;
   places: number;
   /** Places whose first negative of the window came on its latest day. */
   newPlaces: number;
@@ -156,7 +162,10 @@ export function buildBoard(
     if (!seen || record.day < seen) firstByPlace.set(id, record.day);
   }
   const days = dataDays(data, phase.key, source);
-  const positive = tallyOf(phase, target, source)?.counts.positive ?? 0;
+  const counts = tallyOf(phase, target, source)?.counts;
+  const positive = counts?.positive ?? 0;
+  const judgedNegative = counts?.negative ?? 0;
+  const judged = positive + judgedNegative + (counts?.mixed ?? 0) + (counts?.neutral ?? 0);
   const begunPhases = data.phases.filter(({ status }) => status === 'past' || status === 'ongoing');
   const earlier = begunPhases[begunPhases.findIndex(({ key }) => key === phase.key) - 1];
   const earlierDays = earlier ? dataDays(data, earlier.key, source) : 0;
@@ -170,6 +179,9 @@ export function buildBoard(
     negative: negatives.length,
     strong: negatives.filter(({ strength }) => strength === 'strong').length,
     positive,
+    judged,
+    judgedNegative,
+    days,
     places: firstByPlace.size,
     newPlaces: [...firstByPlace.values()].filter((day) => day === lastDay).length,
     perDay: days ? negatives.length / days : null,
@@ -206,87 +218,233 @@ export function boardSentence(board: Board, many: boolean) {
   return `${parts.join('. ')}.`;
 }
 
-/** Which way a daily mean moved against the window before; `bad` colours a rise red. */
-function Trend({
-  now,
-  before,
-  name,
-  bad,
-}: {
-  now: number;
-  before: number;
+interface Measure {
+  key: string;
   name: string;
+  /** What the number is a share of, said once under the name. */
+  of: string;
+  /** A rise is bad news (negatives) or good news (positives). */
   bad: boolean;
-}) {
-  const diff = now - before;
+  unit: '%' | '건';
+  value: (board: Board) => number | null;
+  detail: (board: Board) => string;
+}
+const share = (part: number, whole: number) => (whole ? part / whole : null);
+/** The colour family of a window: a period issue's two windows borrow 전 and 중. */
+const windowTone = (key: EventPhaseSummary['key']) =>
+  key === 'baseline' ? 'before' : key === 'period' ? 'during' : key;
+const MEASURES: Measure[] = [
+  {
+    key: 'negative',
+    name: '부정 비율',
+    of: '판정된 의견 중',
+    bad: true,
+    unit: '%',
+    value: (board) => share(board.judgedNegative, board.judged),
+    detail: (board) => `의견 ${number(board.judged)}건 중 ${number(board.judgedNegative)}건`,
+  },
+  {
+    key: 'positive',
+    name: '긍정 비율',
+    of: '판정된 의견 중',
+    bad: false,
+    unit: '%',
+    value: (board) => share(board.positive, board.judged),
+    detail: (board) => `의견 ${number(board.judged)}건 중 ${number(board.positive)}건`,
+  },
+  {
+    key: 'strong',
+    name: '뚜렷한 부정',
+    of: '부정 중',
+    bad: true,
+    unit: '%',
+    value: (board) => share(board.strong, board.negative),
+    detail: (board) => `부정 ${number(board.negative)}건 중 ${number(board.strong)}건`,
+  },
+  {
+    key: 'perDay',
+    name: '하루 평균 부정',
+    of: '수집된 날 기준',
+    bad: true,
+    unit: '건',
+    value: (board) => board.perDay,
+    detail: (board) => `${number(board.days)}일 동안 ${number(board.negative)}건`,
+  },
+];
+const measureText = (measure: Measure, value: number) =>
+  measure.unit === '%' ? formatPercent(value) : `${formatDecimal(value)}건`;
+
+/** How a number moved against the window to its left: percentage points, or cases a day. */
+function Shift({ measure, now, before }: { measure: Measure; now: number; before: number }) {
+  const diff = measure.unit === '%' ? (now - before) * 100 : now - before;
   const flat = Math.abs(diff) < 0.05;
   const up = diff > 0;
   return (
-    <span className="issue-kpi-trend" data-dir={flat ? 'flat' : up === bad ? 'worse' : 'better'}>
-      {flat ? '→' : up ? '▲' : '▼'} {name} 구간 {formatDecimal(before)}건
+    <span
+      className="issue-kpi-trend"
+      data-dir={flat ? 'flat' : up === measure.bad ? 'worse' : 'better'}
+    >
+      {flat
+        ? '→ 그대로'
+        : `${up ? '▲' : '▼'} ${formatDecimal(Math.abs(diff))}${measure.unit === '%' ? '%p' : '건'}`}
     </span>
   );
 }
 
-export function Kpis({ board }: { board: Board }) {
-  const { before } = board;
+/** One sentence for the whole comparison: the negative share, window by window. */
+export function compareSentence(boards: Board[]) {
+  const parts = boards.flatMap((board) => {
+    const value = share(board.judgedNegative, board.judged);
+    return value === null ? [] : [`${windowName(board.phase.key)} ${formatPercent(value)}`];
+  });
+  if (!parts.length) return '아직 판정된 의견이 없습니다.';
+  return `판정된 의견 가운데 부정의 비율은 ${parts.join(' → ')}입니다.`;
+}
+
+/**
+ * Every window side by side: one column a window, one row a measure. The measures are shares, so
+ * a window of months and a window of two days can be read against each other.
+ */
+export function PhaseCompare({
+  boards,
+  chosen,
+  onChoose,
+}: {
+  boards: Board[];
+  chosen: string;
+  onChoose: (key: EventPhaseSummary['key']) => void;
+}) {
   return (
-    <dl className="issue-kpis">
-      <div className="issue-kpi" data-tone="negative">
-        <dt>부정</dt>
-        <dd>
-          {number(board.negative)}
-          <small>건</small>
-        </dd>
-        <p>
-          하루 평균 {board.perDay === null ? '-' : `${formatDecimal(board.perDay)}건`}
-          {before && board.perDay !== null && (
-            <Trend now={board.perDay} before={before.perDay} name={before.name} bad />
-          )}
-        </p>
-      </div>
-      <div className="issue-kpi" data-tone="negative">
-        <dt>뚜렷한 부정</dt>
-        <dd>
-          {number(board.strong)}
-          <small>건</small>
-        </dd>
-        <p>
-          {board.negative
-            ? `부정의 ${formatPercent(board.strong / board.negative)}`
-            : '부정 의견 없음'}
-        </p>
-      </div>
-      <div className="issue-kpi" data-tone="negative">
-        <dt>부정이 나온 곳</dt>
-        <dd>
-          {number(board.places)}
-          <small>곳</small>
-        </dd>
-        <p>
-          {md(board.lastDay)}에 새로 {number(board.newPlaces)}곳
-        </p>
-      </div>
-      <div className="issue-kpi" data-tone="positive">
-        <dt>긍정</dt>
-        <dd>
-          {number(board.positive)}
-          <small>건</small>
-        </dd>
-        <p>
-          하루 평균{' '}
-          {board.positivePerDay === null ? '-' : `${formatDecimal(board.positivePerDay)}건`}
-          {before && board.positivePerDay !== null && (
-            <Trend
-              now={board.positivePerDay}
-              before={before.positivePerDay}
-              name={before.name}
-              bad={false}
-            />
-          )}
-        </p>
-      </div>
-    </dl>
+    <div className="issue-board-scroll">
+      <table className="issue-compare-board">
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="issue-compare-board-hint">구간을 누르면 아래가 바뀝니다</span>
+            </th>
+            {boards.map(({ phase, days }) => (
+              <th scope="col" key={phase.key} data-chosen={phase.key === chosen || undefined}>
+                <button
+                  type="button"
+                  data-tone={windowTone(phase.key)}
+                  aria-pressed={phase.key === chosen}
+                  onClick={() => onChoose(phase.key)}
+                >
+                  <b>{windowName(phase.key)}</b>
+                  <span>
+                    {phase.from ? md(phase.from) : ''}~
+                    {phase.to && phase.status !== 'ongoing' ? md(phase.to) : ''} · {number(days)}일
+                  </span>
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {MEASURES.map((measure) => {
+            const values = boards.map((board) => measure.value(board));
+            const max = Math.max(0, ...values.map((value) => value ?? 0));
+            return (
+              <tr key={measure.key} data-tone={measure.bad ? 'negative' : 'positive'}>
+                <th scope="row">
+                  {measure.name}
+                  <small>{measure.of}</small>
+                </th>
+                {boards.map((board, index) => {
+                  const value = values[index] ?? null;
+                  const before = index > 0 ? (values[index - 1] ?? null) : null;
+                  return (
+                    <td key={board.phase.key} data-chosen={board.phase.key === chosen || undefined}>
+                      <strong>{value === null ? '-' : measureText(measure, value)}</strong>
+                      <span className="issue-compare-board-bar">
+                        <i style={{ width: `${max && value ? (value / max) * 100 : 0}%` }} />
+                      </span>
+                      <span className="issue-compare-board-detail">
+                        {measure.detail(board)}
+                        {value !== null && before !== null && (
+                          <Shift measure={measure} now={value} before={before} />
+                        )}
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * What the negatives were about, window by window: each cell is the aspect's share of that
+ * window's negatives. Aspects are on every judgement, so the earliest window compares too.
+ */
+export function AspectCompare({ boards, chosen }: { boards: Board[]; chosen: string }) {
+  const tallies = boards.map((board) => {
+    const counts = new Map<string, number>();
+    for (const { aspect } of board.negatives)
+      counts.set(aspect ?? '', (counts.get(aspect ?? '') ?? 0) + 1);
+    return counts;
+  });
+  const last = tallies.at(-1);
+  const shareAt = (index: number, aspect: string) =>
+    share(tallies[index]?.get(aspect) ?? 0, boards[index]?.negative ?? 0) ?? 0;
+  const aspects = [...new Set(tallies.flatMap((counts) => [...counts.keys()]))].sort(
+    (a, b) =>
+      shareAt(tallies.length - 1, b) - shareAt(tallies.length - 1, a) ||
+      Math.max(...tallies.map((_, index) => shareAt(index, b))) -
+        Math.max(...tallies.map((_, index) => shareAt(index, a))),
+  );
+  if (!last || !aspects.length) return <p className="issue-board-empty">부정 의견이 없습니다.</p>;
+  return (
+    <div className="issue-board-scroll">
+      <table className="issue-grid issue-grid-share">
+        <thead>
+          <tr>
+            <th scope="col">측면</th>
+            {boards.map(({ phase, negative }) => (
+              <th scope="col" key={phase.key} data-chosen={phase.key === chosen || undefined}>
+                {windowName(phase.key)}
+                <small>부정 {number(negative)}건</small>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {aspects.map((aspect) => (
+            <tr key={aspect}>
+              <th scope="row">{aspectName(aspect || null)}</th>
+              {boards.map((board, index) => {
+                const count = tallies[index]?.get(aspect) ?? 0;
+                const value = shareAt(index, aspect);
+                return (
+                  <td
+                    key={board.phase.key}
+                    data-empty={count === 0 || undefined}
+                    style={
+                      count ? { ['--issue-grid-fill' as string]: `${10 + value * 65}%` } : undefined
+                    }
+                  >
+                    {count ? (
+                      <>
+                        <b>{formatPercent(value)}</b> <small>{number(count)}건</small>
+                      </>
+                    ) : (
+                      '·'
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="issue-board-note">
+        칸의 %는 그 구간 부정 가운데 이 측면이 차지하는 비중입니다. 세로로 더하면 100%입니다.
+      </p>
+    </div>
   );
 }
 
@@ -331,7 +489,7 @@ export function TopicTable({
           <tr>
             <th scope="col">주제</th>
             <th scope="col" className="issue-topics-wide">
-              부정
+              부정 중 비중
               <span className="issue-board-legend">
                 <i data-key="strong" /> 뚜렷 <i data-key="light" /> 가벼움
               </span>
@@ -362,7 +520,10 @@ export function TopicTable({
                 </button>
               </th>
               <td className="issue-topics-wide">
-                <span className="issue-topics-count">{number(row.negative)}</span>
+                <span className="issue-topics-count">
+                  {formatPercent(row.negative / board.negative)}
+                </span>
+                <span className="issue-topics-n">{number(row.negative)}건</span>
                 <CountBar negative={row.negative} strong={row.strong} max={max} />
               </td>
               <td>{number(row.strong)}</td>

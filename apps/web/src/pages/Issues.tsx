@@ -53,14 +53,16 @@ import { relatedHref } from '../navigation';
 import { api } from '../queries';
 import { IssueTopic } from './IssueTopic';
 import {
+  AspectCompare,
   type Board,
   type BoardPick,
   boardBuckets,
   boardSentence,
   buildBoard,
+  compareSentence,
   DayBars,
-  Kpis,
   matchesPick,
+  PhaseCompare,
   SpreadGrid,
   TopicTable,
 } from './issue-board';
@@ -637,7 +639,9 @@ function Content({
   const [day, setDay] = useState<string | null>(null);
   const phase = phases.find(({ key }) => key === phaseKey) ?? latest;
   if (!phase || !latest) return <Empty>아직 집계할 구간이 없습니다.</Empty>;
-  const board = buildBoard(data, phase, target, source);
+  const boards = phases.map((item) => buildBoard(data, item, target, source));
+  const board = boards.find((item) => item.phase.key === phase.key) as Board;
+  const name = windowName(phase.key);
   const row = board.rows.find(
     (item) => item.target === chosenPick?.target && item.key === chosenPick.key,
   );
@@ -672,28 +676,16 @@ function Content({
         </Text>
       )}
       <section className="issue-summary" aria-label="요약">
-        <Flex justify="between" align="center" gap="2" wrap="wrap">
-          <fieldset className="issue-phase-pick">
-            <legend>구간</legend>
-            {phases.map(({ key, from, to }) => (
-              <button
-                type="button"
-                key={key}
-                data-tone={tone[key]}
-                aria-pressed={key === phase.key}
-                onClick={() => choosePhase(key)}
-              >
-                <b>{windowName(key)}</b> {from ? md(from) : ''}~
-                {to && key !== latest.key ? md(to) : ''}
-              </button>
-            ))}
-          </fieldset>
+        <Flex justify="between" align="baseline" gap="2" wrap="wrap">
+          <Text as="p" size="3" weight="bold">
+            {period ? '구간 비교' : '전 · 중 · 후 비교'}
+          </Text>
           <Text size="1" color="gray">
             {target || '모든 대상'} · {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
           </Text>
         </Flex>
-        <Kpis board={board} />
-        <p className="issue-summary-line">{boardSentence(board, many && !target)}</p>
+        <p className="issue-summary-line">{compareSentence(boards)}</p>
+        <PhaseCompare boards={boards} chosen={phase.key} onChoose={choosePhase} />
         {footnote.footnote && phase.key === latest.key && (
           <Text as="p" size="1" color="gray">
             {footnote.footnote}
@@ -701,7 +693,13 @@ function Content({
           </Text>
         )}
       </section>
-      <ReportSection card title="왜 — 무엇에 대한 부정인가">
+      {boards.length > 1 && (
+        <ReportSection card title="무엇이 달라졌나 — 구간별 부정의 측면">
+          <AspectCompare boards={boards} chosen={phase.key} />
+        </ReportSection>
+      )}
+      <ReportSection card title={`왜 — 무엇에 대한 부정인가 (${name} 구간)`}>
+        <p className="issue-summary-sub">{boardSentence(board, many && !target)}</p>
         <TopicTable
           board={board}
           many={many && !target}
@@ -721,14 +719,14 @@ function Content({
           주제를 누르면 아래 추이·번짐·근거가 그 주제로 좁혀집니다.
         </Text>
       </ReportSection>
-      <ReportSection card title={`언제 — 날짜별 부정${of}`}>
+      <ReportSection card title={`언제 — 날짜별 부정 (${name} 구간)${of}`}>
         <DayBars buckets={buckets} records={picked} day={day} onDay={setDay} />
       </ReportSection>
-      <ReportSection card title={`어디로 — 방별 번짐${of}`}>
+      <ReportSection card title={`어디로 — 방별 번짐 (${name} 구간)${of}`}>
         <SpreadGrid data={data} buckets={buckets} records={picked} />
       </ReportSection>
       <section id="issue-evidence">
-        <ReportSection card title={`뭐라고 — 근거${of}`}>
+        <ReportSection card title={`뭐라고 — 근거 (${name} 구간)${of}`}>
           <Evidence
             data={data}
             board={board}
