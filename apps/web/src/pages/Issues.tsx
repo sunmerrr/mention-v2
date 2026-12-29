@@ -16,11 +16,9 @@ import {
   formatCount,
   formatDecimal,
   formatPercent,
-  type IssueFocus,
   type IssueSourceFilter,
   issueBriefing,
   issueTableRows,
-  koreanClock,
   matchesTarget,
   monthDay,
   recordPath,
@@ -55,14 +53,23 @@ import { relatedHref } from '../navigation';
 import { api } from '../queries';
 import { IssueTopic } from './IssueTopic';
 import {
-  AspectBars,
-  AspectHeatmap,
+  type Board,
+  type BoardPick,
+  boardBuckets,
+  boardSentence,
+  buildBoard,
+  DayBars,
+  Kpis,
+  matchesPick,
+  SpreadGrid,
+  TopicTable,
+} from './issue-board';
+import {
   DailyChart,
   fairnessSeries,
   LinePanel,
   Meter,
   per10kSeries,
-  RoomTop,
   SlopeChart,
   tone,
 } from './issue-charts';
@@ -97,191 +104,6 @@ function Caveat({ notes }: { notes: string[] }) {
     <abbr className="issue-caveat" title={notes.join('\n')} aria-label={notes.join(', ')}>
       *
     </abbr>
-  );
-}
-
-/** A negative bar: the clear part solid, the passing part pale; the legend says which is which. */
-function NegativeBar({
-  negative,
-  strong,
-  max,
-}: {
-  negative: number;
-  strong: number | null;
-  max: number;
-}) {
-  const clear = strong ?? 0;
-  return (
-    <span className="issue-focus-track">
-      <span className="issue-focus-bar" style={{ width: `${(negative / max) * 100}%` }}>
-        {strong !== null && <i data-key="strong" style={{ flexGrow: clear }} />}
-        <i data-key={strong === null ? 'any' : 'light'} style={{ flexGrow: negative - clear }} />
-      </span>
-    </span>
-  );
-}
-
-/**
- * The briefing's picture: for each target with enough negatives, what the negatives are about, every
- * bar labelled with its count. Each topic opens its own report; the table below keeps the counts.
- */
-function FocusChart({ focus, issueId }: { focus: IssueFocus; issueId: string }) {
-  const topicHref = (target: string, topic: string) =>
-    `/issues?${new URLSearchParams({ issue: issueId, target, topic })}`;
-  const max = Math.max(
-    1,
-    ...focus.rows.flatMap(({ aspects }) => aspects.map(({ negative }) => negative)),
-  );
-  const topicMax = Math.max(
-    1,
-    ...focus.rows.flatMap(({ topics }) => topics.map(({ negative }) => negative)),
-  );
-  const strengths = focus.rows.some(
-    ({ aspects, topics }) => topics.length > 0 || aspects.some(({ strong }) => strong !== null),
-  );
-  return (
-    <figure className="issue-focus" aria-label="대상별 부정 이유">
-      {focus.headline && <p className="issue-focus-headline">{focus.headline}</p>}
-      {focus.latest && <p className="issue-focus-latest">{focus.latest}</p>}
-      {focus.rows.length > 0 && (
-        <figcaption>
-          <PhaseMark phase={focus.phase} /> 대상별 부정 이유 ({number(focus.days)}일)
-          {strengths && (
-            <span className="issue-focus-legend">
-              <i data-key="strong" /> 뚜렷한 부정 <i data-key="light" /> 가벼운 부정
-            </span>
-          )}
-        </figcaption>
-      )}
-      {focus.rows.map((row) => (
-        <div className="issue-focus-target" key={row.name}>
-          <p className="issue-focus-head">
-            <b>{row.name}</b>
-            <span>
-              부정 <b>{number(row.negative)}건</b>
-            </span>
-          </p>
-          {row.topics.map((topic) => (
-            <Link
-              className="issue-focus-topic"
-              key={topic.topic}
-              to={topicHref(row.name, topic.topic)}
-              aria-label={`${row.name} ${topic.topic} 보고 보기`}
-            >
-              <div className="issue-focus-aspect">
-                <span>
-                  <b>{topic.topic}</b>
-                  {topic.fresh && <em className="issue-focus-fresh">오늘 처음</em>}
-                </span>
-                <NegativeBar negative={topic.negative} strong={topic.strong} max={topicMax} />
-                <span className="issue-focus-value">
-                  {number(topic.negative)}건<small> (뚜렷 {number(topic.strong)})</small>
-                </span>
-              </div>
-              <p className="issue-focus-note">
-                오늘 {number(topic.today)}건 · 전날 {number(topic.yesterday)}건 ·{' '}
-                {topic.spread
-                  .map(({ short, places, records }) =>
-                    places > 1 && places < records
-                      ? `${short} ${number(places)}곳 ${number(records)}건`
-                      : `${short} ${number(records)}건`,
-                  )
-                  .join(' · ')}{' '}
-                · {koreanClock(topic.firstAt)} 처음
-              </p>
-            </Link>
-          ))}
-          {row.topics.length > 0 && (row.restTopics.length > 0 || row.untagged > 0) && (
-            <p className="issue-focus-note">
-              그 밖의 주제:{' '}
-              {[
-                ...row.restTopics.map(({ topic, negative }) => `${topic} ${number(negative)}`),
-                ...(row.untagged > 0 ? [`주제 없음 ${number(row.untagged)}`] : []),
-              ].join(' · ')}
-            </p>
-          )}
-          {row.topics.length === 0 &&
-            row.aspects.map((aspect) => (
-              <div className="issue-focus-aspect" key={aspect.aspect ?? 'none'}>
-                <span>{aspect.name}</span>
-                <NegativeBar negative={aspect.negative} strong={aspect.strong} max={max} />
-                <span className="issue-focus-value">
-                  {number(aspect.negative)}건
-                  {aspect.strong !== null && <small> (뚜렷 {number(aspect.strong)})</small>}
-                </span>
-              </div>
-            ))}
-          {row.topics.length === 0 && row.restAspects.length > 0 && (
-            <p className="issue-focus-note">
-              그 밖:{' '}
-              {row.restAspects
-                .map(({ name, negative }) => `${name} ${number(negative)}`)
-                .join(' · ')}
-            </p>
-          )}
-        </div>
-      ))}
-    </figure>
-  );
-}
-
-function Briefing({
-  data,
-  target,
-  source,
-}: {
-  data: IssueOpinionsPayload;
-  target: string;
-  source: IssueSourceFilter;
-}) {
-  const briefing = issueBriefing(data, target, source);
-  const lines = briefing.focus ? [] : briefing.lines;
-  return (
-    <section className="issue-briefing" aria-label="브리핑">
-      <Flex justify="between" align="baseline" gap="2" wrap="wrap">
-        <Text size="3" weight="bold">
-          {briefing.title}
-        </Text>
-        <Text size="1" color="gray">
-          {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
-        </Text>
-      </Flex>
-      {briefing.focus && <FocusChart focus={briefing.focus} issueId={data.issue.id} />}
-      {lines.length ? (
-        <ul>
-          {lines.map((line, index) => (
-            <li key={line.key}>
-              {line.phase && line.phase !== lines[index - 1]?.phase && (
-                <PhaseMark phase={line.phase} />
-              )}
-              {line.evidence ? (
-                <>
-                  가장 강한 근거:{' '}
-                  <Link to={detailHref(data.sources, line.evidence.record)}>
-                    "{line.evidence.quote}"
-                  </Link>{' '}
-                  {line.evidence.tail}
-                </>
-              ) : (
-                line.text
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        !briefing.focus && (
-          <Text as="p" size="2" color="gray">
-            아직 집계할 구간이 없습니다.
-          </Text>
-        )
-      )}
-      {briefing.footnote && (
-        <Text as="p" size="1" color="gray">
-          {briefing.footnote}
-          <Caveat notes={briefing.notes} />
-        </Text>
-      )}
-    </section>
   );
 }
 
@@ -438,7 +260,7 @@ function Daily({
         />
       )}
       <Text size="1" color="gray">
-        막대를 누르면(또는 Enter) 아래 근거 목록이 그날로 걸러집니다.
+        막대를 누르면(또는 Enter) 근거 목록이 그날로 걸러집니다.
       </Text>
     </Flex>
   );
@@ -732,44 +554,59 @@ function Records({
   );
 }
 
-/** The ten records at the top of the issue's main window; the full list stays folded. */
+/** The records behind the board: the chosen window, narrowed by the picked topic and day. */
 function Evidence({
   data,
+  board,
   target,
   source,
+  pick,
+  pickLabel,
+  onPick,
   day,
   onDay,
 }: {
   data: IssueOpinionsPayload;
+  board: Board;
   target: string;
   source: IssueSourceFilter;
+  pick: BoardPick | null;
+  pickLabel: string;
+  onPick: (pick: BoardPick | null) => void;
   day: string | null;
   onDay: (day: string | null) => void;
 }) {
-  const main = started(data)[0];
-  const pool = day ? started(data).flatMap((phase) => phase.records) : (main?.records ?? []);
-  const top = pool
+  const narrowed = Boolean(pick || day);
+  // Narrowed: every negative and mixed judgement that fits. Otherwise the ten at the top.
+  const top = board.phase.records
     .filter(
       (record) =>
         matchesTarget(target, record.target) &&
         (!source || record.source === source) &&
-        (!day || record.day === day),
+        (!day || record.day === day) &&
+        (pick
+          ? matchesPick(pick, record) && (record.label === 'negative' || record.label === 'mixed')
+          : true),
     )
-    .slice(0, day ? 50 : 10);
+    .slice(0, narrowed ? 50 : 10);
   return (
     <Flex direction="column" gap="2">
-      {day && (
-        <Flex gap="2" align="center">
-          <Badge color="gray" variant="soft">
-            {md(day)} 근거만
-          </Badge>
-          <Button type="button" intent="secondary" onClick={() => onDay(null)}>
-            날짜 걸러내기 해제
-          </Button>
+      {narrowed && (
+        <Flex gap="2" align="center" wrap="wrap">
+          {pick && (
+            <Button type="button" intent="secondary" onClick={() => onPick(null)}>
+              {pickLabel} ✕
+            </Button>
+          )}
+          {day && (
+            <Button type="button" intent="secondary" onClick={() => onDay(null)}>
+              {md(day)} ✕
+            </Button>
+          )}
         </Flex>
       )}
       {top.length ? (
-        <RecordList key={`${target}:${source}`} data={data} records={top} />
+        <RecordList key={`${target}:${source}:${pick?.key}:${day}`} data={data} records={top} />
       ) : (
         <Empty>이 조건에 맞는 기록이 없습니다.</Empty>
       )}
@@ -793,11 +630,28 @@ function Content({
   const many = data.issue.targets.length > 1;
   const page = (name?: string) =>
     `/issues?${new URLSearchParams({ issue: data.issue.id, ...(name ? { target: name } : {}) })}`;
+  const phases = data.phases.filter(begun);
+  const latest = phases.at(-1);
+  const [phaseKey, setPhaseKey] = useState<IssueWindowKey | null>(null);
+  const [chosenPick, setPick] = useState<BoardPick | null>(null);
   const [day, setDay] = useState<string | null>(null);
-  const pickDay = (next: string | null) => {
-    setDay(next);
-    if (next) document.getElementById('issue-evidence')?.scrollIntoView({ behavior: 'smooth' });
+  const phase = phases.find(({ key }) => key === phaseKey) ?? latest;
+  if (!phase || !latest) return <Empty>아직 집계할 구간이 없습니다.</Empty>;
+  const board = buildBoard(data, phase, target, source);
+  const row = board.rows.find(
+    (item) => item.target === chosenPick?.target && item.key === chosenPick.key,
+  );
+  const pick = row ? { target: row.target, key: row.key } : null;
+  const pickLabel = row ? `${many && !target ? `${row.target} ` : ''}${row.label}` : '';
+  const buckets = boardBuckets(data, phase, source);
+  const picked = board.negatives.filter((record) => matchesPick(pick, record));
+  const footnote = issueBriefing(data, target, source);
+  const choosePhase = (key: IssueWindowKey) => {
+    setPhaseKey(key);
+    setPick(null);
+    setDay(null);
   };
+  const of = pick ? ` — ${pickLabel}` : '';
   return (
     <Flex direction="column" gap="4">
       {data.unknownTargets.length > 0 && (
@@ -817,56 +671,105 @@ function Content({
           <Link to={page()}>← 모든 대상</Link>
         </Text>
       )}
-      <Briefing data={data} target={target} source={source} />
-      <ReportSection card title={period ? '기간 요약' : '전/중/후 비교'}>
+      <section className="issue-summary" aria-label="요약">
+        <Flex justify="between" align="center" gap="2" wrap="wrap">
+          <fieldset className="issue-phase-pick">
+            <legend>구간</legend>
+            {phases.map(({ key, from, to }) => (
+              <button
+                type="button"
+                key={key}
+                data-tone={tone[key]}
+                aria-pressed={key === phase.key}
+                onClick={() => choosePhase(key)}
+              >
+                <b>{windowName(key)}</b> {from ? md(from) : ''}~
+                {to && key !== latest.key ? md(to) : ''}
+              </button>
+            ))}
+          </fieldset>
+          <Text size="1" color="gray">
+            {target || '모든 대상'} · {sourceLabel(data.sources, source)} · 기준 {md(data.today)}
+          </Text>
+        </Flex>
+        <Kpis board={board} />
+        <p className="issue-summary-line">{boardSentence(board, many && !target)}</p>
+        {footnote.footnote && phase.key === latest.key && (
+          <Text as="p" size="1" color="gray">
+            {footnote.footnote}
+            <Caveat notes={footnote.notes} />
+          </Text>
+        )}
+      </section>
+      <ReportSection card title="왜 — 무엇에 대한 부정인가">
+        <TopicTable
+          board={board}
+          many={many && !target}
+          pick={pick}
+          onPick={(next) => {
+            setPick(next);
+            setDay(null);
+          }}
+          reportHref={
+            phase.key === latest.key
+              ? (item) =>
+                  `/issues?${new URLSearchParams({ issue: data.issue.id, target: item.target, topic: item.label })}`
+              : undefined
+          }
+        />
+        <Text as="p" size="1" color="gray">
+          주제를 누르면 아래 추이·번짐·근거가 그 주제로 좁혀집니다.
+        </Text>
+      </ReportSection>
+      <ReportSection card title={`언제 — 날짜별 부정${of}`}>
+        <DayBars buckets={buckets} records={picked} day={day} onDay={setDay} />
+      </ReportSection>
+      <ReportSection card title={`어디로 — 방별 번짐${of}`}>
+        <SpreadGrid data={data} buckets={buckets} records={picked} />
+      </ReportSection>
+      <section id="issue-evidence">
+        <ReportSection card title={`뭐라고 — 근거${of}`}>
+          <Evidence
+            data={data}
+            board={board}
+            target={target}
+            source={source}
+            pick={pick}
+            pickLabel={pickLabel}
+            onPick={setPick}
+            day={day}
+            onDay={setDay}
+          />
+        </ReportSection>
+      </section>
+      <ReportSection card title="더 보기">
         <Scope data={data} />
         {!period && (
-          <SlopeChart
-            data={data}
-            filter={source}
-            only={target || undefined}
-            href={many && !target ? page : undefined}
-          />
+          <Disclosure title="대상별 전/중/후 비교">
+            <SlopeChart
+              data={data}
+              filter={source}
+              only={target || undefined}
+              href={many && !target ? page : undefined}
+            />
+          </Disclosure>
         )}
-        {/* Exact numbers and counting rules belong to one target's page; the overview stays a picture. */}
+        <Disclosure title="전체 기간 일별 추이 (긍정·부정)">
+          <Daily data={data} target={target} source={source} day={day} onDay={setDay} />
+        </Disclosure>
         {target && (
-          <>
-            <Disclosure title="정확한 숫자 표">
-              <PhaseTable data={data} target={target} source={source} />
-            </Disclosure>
-            <Rules data={data} source={source} />
-          </>
+          <Disclosure title="구간별 정확한 숫자">
+            <PhaseTable data={data} target={target} source={source} />
+          </Disclosure>
         )}
-      </ReportSection>
-      <ReportSection card title="일별 추이">
-        <Daily data={data} target={target} source={source} day={day} onDay={pickDay} />
-      </ReportSection>
-      <ReportSection card title="어느 방에서 나왔나">
-        <RoomTop
-          data={data}
-          target={target}
-          filter={source}
-          roomName={(record) => record.room || sourceOf(data.sources, record.source)?.name || ''}
-        />
         <Disclosure title="방별 정확한 숫자">
           <Rooms data={data} source={source} />
         </Disclosure>
-      </ReportSection>
-      <ReportSection card title={period ? '부정 측면 · 공정성' : '불만 측면'}>
-        {period ? (
-          <AspectBars data={data} target={target} filter={source} />
-        ) : (
-          <AspectHeatmap data={data} target={target} filter={source} />
-        )}
         <Disclosure title="측면별 정확한 숫자">
           <Aspects data={data} target={target} />
         </Disclosure>
+        <Rules data={data} source={source} />
       </ReportSection>
-      <section id="issue-evidence">
-        <ReportSection card title="근거 목록">
-          <Evidence data={data} target={target} source={source} day={day} onDay={setDay} />
-        </ReportSection>
-      </section>
     </Flex>
   );
 }
@@ -994,7 +897,7 @@ export default function Issues() {
               back={`/issues?${new URLSearchParams({ issue: issueId })}`}
             />
           ) : (
-            <Content data={read.data} target={target} source={source} />
+            <Content key={issueId} data={read.data} target={target} source={source} />
           )}
         </>
       )}

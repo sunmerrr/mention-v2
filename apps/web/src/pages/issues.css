@@ -1030,3 +1030,431 @@ tr[data-aspect="fairness"] th {
     grid-column: 1;
   }
 }
+
+/*
+ * The board (pages/issue-board.tsx): large numbers first, then why / when / where. Negative marks
+ * are solid for a clear opinion and pale for a passing one, everywhere on the page.
+ */
+.issue-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--mention-space-3) var(--mention-space-4);
+  border: 1px solid var(--mention-border-subtle);
+  border-radius: var(--mention-radius-surface);
+  background: var(--mention-bg-surface);
+}
+.issue-phase-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.issue-phase-pick legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.issue-phase-pick button {
+  padding: 5px 12px;
+  border: 1px solid var(--mention-border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.issue-phase-pick button b {
+  margin-right: 4px;
+  color: var(--gray-12);
+}
+.issue-phase-pick button[aria-pressed="true"] {
+  border-color: transparent;
+  font-weight: 600;
+}
+.issue-phase-pick button[aria-pressed="true"][data-tone="before"] {
+  color: var(--issue-before-text);
+  background: var(--issue-before-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-before-line);
+}
+.issue-phase-pick button[aria-pressed="true"][data-tone="during"] {
+  color: var(--issue-during-text);
+  background: var(--issue-during-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-during-line);
+}
+.issue-phase-pick button[aria-pressed="true"][data-tone="after"] {
+  color: var(--issue-after-text);
+  background: var(--issue-after-mark);
+  box-shadow: inset 0 -2px 0 var(--issue-after-line);
+}
+.issue-phase-pick button[aria-pressed="true"] b {
+  color: inherit;
+}
+.issue-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--mention-border-subtle);
+  border-bottom: 1px solid var(--mention-border-subtle);
+}
+.issue-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+}
+.issue-kpi + .issue-kpi {
+  border-left: 1px solid var(--mention-border-subtle);
+}
+.issue-kpi dt {
+  color: var(--gray-11);
+  font-size: 13px;
+  font-weight: 600;
+}
+.issue-kpi dd {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.issue-kpi[data-tone="negative"] dd {
+  color: var(--mention-chart-negative-text);
+}
+.issue-kpi[data-tone="positive"] dd {
+  color: var(--mention-chart-positive-text);
+}
+.issue-kpi dd small {
+  margin-left: 3px;
+  color: var(--gray-11);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.issue-kpi p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--gray-11);
+  font-size: 13px;
+}
+.issue-kpi-trend {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.issue-kpi-trend[data-dir="worse"] {
+  color: var(--mention-chart-negative-text);
+}
+.issue-kpi-trend[data-dir="better"] {
+  color: var(--jade-11);
+}
+.issue-summary-line {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .issue-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .issue-kpi {
+    padding: 12px;
+  }
+  .issue-kpi:nth-child(odd) {
+    border-left: 0;
+  }
+  .issue-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--mention-border-subtle);
+  }
+  .issue-kpi dd {
+    font-size: 32px;
+  }
+}
+
+.issue-board-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.issue-board-empty {
+  margin: 0;
+  color: var(--gray-11);
+  font-size: 14px;
+}
+.issue-board-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  color: var(--gray-11);
+  font-size: 12px;
+}
+.issue-board-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  color: var(--gray-11);
+  font-size: 12px;
+  font-weight: 400;
+}
+.issue-board-note .issue-board-legend {
+  margin-left: 0;
+}
+.issue-board-legend i,
+.issue-board-bar i,
+.issue-bars-stack i {
+  display: block;
+  background: var(--mention-chart-negative);
+}
+.issue-board-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.issue-board-legend i[data-key="light"],
+.issue-board-bar i[data-key="light"],
+.issue-bars-stack i[data-key="light"] {
+  opacity: 0.4;
+}
+.issue-board-more {
+  margin-top: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--mention-border-subtle);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.issue-board-note .issue-board-more {
+  margin-top: 0;
+}
+
+.issue-topics,
+.issue-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.issue-topics th,
+.issue-topics td,
+.issue-grid th,
+.issue-grid td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--mention-border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+.issue-topics thead th,
+.issue-grid thead th {
+  color: var(--gray-11);
+  font-size: 12px;
+  font-weight: 600;
+}
+.issue-topics th:first-child,
+.issue-grid th:first-child,
+.issue-topics .issue-topics-wide {
+  text-align: left;
+}
+.issue-topics .issue-topics-wide {
+  width: 34%;
+  min-width: 180px;
+}
+.issue-topics tbody th {
+  padding: 0;
+  font-weight: 400;
+}
+.issue-topics tbody th button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.issue-topics tbody tr:hover,
+.issue-topics tbody tr[data-picked] {
+  background: var(--mention-chart-selected);
+}
+.issue-topics tbody tr[data-picked] th {
+  box-shadow: inset 3px 0 0 var(--mention-chart-negative);
+}
+.issue-topics-target {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--gray-a3);
+  color: var(--gray-11);
+  font-size: 12px;
+}
+.issue-topics em {
+  padding: 0 5px;
+  border: 1px solid var(--gray-a6);
+  border-radius: 3px;
+  color: var(--gray-11);
+  font-size: 11px;
+  font-style: normal;
+}
+.issue-topics em[data-key="fresh"] {
+  border-color: var(--mention-chart-negative);
+  color: var(--mention-chart-negative-text);
+}
+.issue-topics-count {
+  display: inline-block;
+  min-width: 2.2em;
+  margin-right: 8px;
+  font-weight: 700;
+  text-align: right;
+}
+.issue-board-bar {
+  display: inline-block;
+  width: calc(100% - 3.4em);
+  height: 12px;
+  vertical-align: -1px;
+}
+.issue-board-bar > span {
+  display: flex;
+  min-width: 3px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.issue-board-bar i {
+  flex-basis: 0;
+  height: 100%;
+}
+
+.issue-bars {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 190px;
+}
+.issue-bars-col {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+button.issue-bars-col {
+  cursor: pointer;
+}
+button.issue-bars-col:hover,
+.issue-bars-col[aria-pressed="true"] {
+  background: var(--mention-chart-selected);
+}
+.issue-bars-plot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 0;
+  border-bottom: 1px solid var(--gray-a7);
+}
+.issue-bars-value {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.issue-bars-value[data-zero] {
+  color: var(--gray-9);
+  font-weight: 400;
+}
+.issue-bars-stack {
+  display: flex;
+  flex-direction: column;
+  width: min(70%, 36px);
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+}
+.issue-bars-stack i {
+  flex-basis: 0;
+  width: 100%;
+}
+.issue-bars-label {
+  height: 18px;
+  overflow: visible;
+  color: var(--gray-11);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.issue-grid th:first-child {
+  position: sticky;
+  left: 0;
+  max-width: 220px;
+  overflow: hidden;
+  background: var(--mention-bg-surface);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.issue-grid td {
+  min-width: 44px;
+  text-align: center;
+  font-weight: 700;
+  background: color-mix(
+    in srgb,
+    var(--mention-chart-negative) var(--issue-grid-fill, 0%),
+    transparent
+  );
+}
+.issue-grid td[data-empty] {
+  color: var(--gray-8);
+  font-weight: 400;
+}
+.issue-grid td.issue-grid-total {
+  background: transparent;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  /* The count, the two latest days and the places stay; the rest is one tap away in the report. */
+  .issue-topics th:nth-child(3),
+  .issue-topics td:nth-child(3),
+  .issue-topics th:nth-child(7),
+  .issue-topics td:nth-child(7),
+  .issue-topics th:nth-child(8),
+  .issue-topics td:nth-child(8) {
+    display: none;
+  }
+  .issue-topics .issue-topics-wide {
+    min-width: 96px;
+  }
+  .issue-topics th,
+  .issue-topics td,
+  .issue-topics tbody th button {
+    padding: 8px 6px;
+  }
+  .issue-topics tbody th {
+    padding: 0;
+    white-space: normal;
+  }
+}
